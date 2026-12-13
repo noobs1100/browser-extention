@@ -45,6 +45,14 @@ test('content script covers WatchSoMuch', function () {
   assert.match(matches, /watchsomuch\.com/);
 });
 
+test('a second content script covers other websites but not WatchSoMuch twice', function () {
+  const entry = manifest.content_scripts.find(function (item) {
+    return item.matches.includes('*://*/*');
+  });
+  assert.ok(entry, 'all-sites content script is registered');
+  assert.ok(entry.exclude_matches.some(function (item) { return item.includes('watchsomuch.to'); }));
+});
+
 test('package.json version matches the manifest version', function () {
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
   assert.equal(pkg.version, manifest.version);

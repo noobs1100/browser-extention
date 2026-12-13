@@ -29,6 +29,7 @@
     askBeforeAdding: true,
     addPaused: false,
     interceptDirectDownload: true,
+    interceptAllSites: false,
     autoMoveCompleted: true,
     tags: 'watchsomuch'
   };
@@ -69,6 +70,7 @@
     merged.askBeforeAdding = asBool(merged.askBeforeAdding, true);
     merged.addPaused = asBool(merged.addPaused, false);
     merged.interceptDirectDownload = asBool(merged.interceptDirectDownload, true);
+    merged.interceptAllSites = asBool(merged.interceptAllSites, false);
     merged.autoMoveCompleted = asBool(merged.autoMoveCompleted, true);
     merged.tags = asString(merged.tags).trim();
 
@@ -179,6 +181,7 @@
       askBeforeAdding: value.askBeforeAdding,
       addPaused: value.addPaused,
       interceptDirectDownload: value.interceptDirectDownload,
+      interceptAllSites: value.interceptAllSites,
       autoMoveCompleted: value.autoMoveCompleted,
       tags: value.tags,
       configured: isConfigured(value)

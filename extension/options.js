@@ -225,6 +225,7 @@
     $('#password').value = settings.password || '';
     $('#ask-before-adding').checked = settings.askBeforeAdding;
     $('#intercept-direct').checked = settings.interceptDirectDownload;
+    $('#intercept-all-sites').checked = settings.interceptAllSites;
     $('#add-paused').checked = settings.addPaused;
     $('#auto-move').checked = settings.autoMoveCompleted;
     $('#tags').value = settings.tags || '';
@@ -250,6 +251,7 @@
       askBeforeAdding: $('#ask-before-adding').checked,
       addPaused: $('#add-paused').checked,
       interceptDirectDownload: $('#intercept-direct').checked,
+      interceptAllSites: $('#intercept-all-sites').checked,
       autoMoveCompleted: $('#auto-move').checked,
       tags: $('#tags').value
     });

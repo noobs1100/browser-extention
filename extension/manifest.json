@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Magnet to qBittorrent for WatchSoMuch",
   "short_name": "WSM → qBittorrent",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Click a magnet on WatchSoMuch, pick a folder, and send it straight to qBittorrent. Finished downloads can be moved automatically.",
   "permissions": [
     "storage",
@@ -38,6 +38,32 @@
   "content_scripts": [
     {
       "matches": [
+        "*://*.watchsomuch.to/*",
+        "*://*.watchsomuch.com/*",
+        "*://*.watchsomuch.tv/*",
+        "*://*.watchsomuch.net/*",
+        "*://*.watchsomuch.org/*",
+        "*://*.watchsomuch.info/*",
+        "*://*.watchsomuch.cc/*",
+        "*://*.watchsomuch.sx/*",
+        "*://*.watchsomuch.ws/*"
+      ],
+      "css": [
+        "content.css"
+      ],
+      "js": [
+        "lib/config.js",
+        "lib/magnet.js",
+        "content.js"
+      ],
+      "run_at": "document_start",
+      "all_frames": false
+    },
+    {
+      "matches": [
+        "*://*/*"
+      ],
+      "exclude_matches": [
         "*://*.watchsomuch.to/*",
         "*://*.watchsomuch.com/*",
         "*://*.watchsomuch.tv/*",

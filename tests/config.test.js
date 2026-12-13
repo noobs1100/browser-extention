@@ -12,6 +12,7 @@ test('defaults include movie and TV storage locations', function () {
   assert.equal(settings.defaultMovieStorage, 'movies');
   assert.equal(settings.defaultTvStorage, 'tv');
   assert.equal(settings.askBeforeAdding, true);
+  assert.equal(settings.interceptAllSites, false);
   assert.equal(settings.autoMoveCompleted, true);
 });
 
@@ -68,6 +69,16 @@ test('originPattern drops the port but keeps host and scheme', function () {
   assert.equal(Config.originPattern('https://qbit.example.com/app'), 'https://qbit.example.com/*');
   assert.equal(Config.originPattern('ftp://example.com'), null);
   assert.equal(Config.originPattern('nonsense'), null);
+});
+
+test('all-sites interception is off by default and survives normalization', function () {
+  assert.equal(Config.normalizeSettings({}).interceptAllSites, false);
+  assert.equal(Config.normalizeSettings({ interceptAllSites: true }).interceptAllSites, true);
+  assert.equal(Config.normalizeSettings({ interceptAllSites: 'yes' }).interceptAllSites, false);
+  assert.equal(
+    Config.publicSettings({ interceptAllSites: true }).interceptAllSites,
+    true
+  );
 });
 
 test('storageFor picks the configured default and storageById finds rows', function () {

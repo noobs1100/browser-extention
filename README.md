@@ -14,6 +14,7 @@
 ## What it does
 
 - Intercepts clicks on every magnet link on WatchSoMuch, including links added later by the AJAX download panel, as well as the **Direct download** / **Torrent** buttons (optional).
+- Optionally does the same for magnet links on any other website.
 - Opens a small dialog before adding, showing the release name and asking for:
   - movie or TV show (detected from the page, but changeable),
   - storage location,
@@ -47,7 +48,7 @@ There is no build step. The `extension/` folder is the unpacked extension.
 
 1. Install **Orion Browser** by Kagi from the App Store.
 2. Tap **⋯ → Settings**, scroll to the **Extensions** group, and turn on **Chrome extensions** (Firefox extensions can stay off).
-3. Download [`dist/watchsomuch-magnet-qbittorrent-1.0.0.zip`](dist/watchsomuch-magnet-qbittorrent-1.0.0.zip) to the device (AirDrop, Files, iCloud Drive, or the GitHub file page).
+3. Download [`dist/watchsomuch-magnet-qbittorrent-1.1.0.zip`](dist/watchsomuch-magnet-qbittorrent-1.1.0.zip) to the device (AirDrop, Files, iCloud Drive, or the GitHub file page).
 4. Tap **⋯ → Extensions → +**, choose the file-based extension option, and pick the zip file.
 
 If Orion refuses the zip, unzip it first:
@@ -122,6 +123,7 @@ Paths are on the **server**, not the browser device. qBittorrent must be able to
 - Pick the default movie and TV storage locations.
 - **Ask before adding** is on by default, which is the folder-selection dialog. Turn it off to add with the defaults immediately.
 - **Also catch “Direct download”** uses the magnet link when you click Direct Download or Torrent.
+- **Also catch magnet links on other websites** extends the same dialog to magnet links outside WatchSoMuch. It is off by default; turn it on if you want one extension for every magnet link.
 - **Add paused** sets the default state in the dialog.
 - **Move finished downloads** enables the one-minute completion check. It requires the browser to stay open.
 - **Tags** are applied to every torrent, default `watchsomuch`.
@@ -133,6 +135,8 @@ Paths are on the **server**, not the browser device. qBittorrent must be able to
 3. In the dialog, confirm the type, storage location, save folder, category, and paused state.
 4. Click **Add torrent**.
 5. After the success screen, use **Open qBittorrent** to inspect it.
+
+With **Also catch magnet links on other websites** enabled, steps 1–5 work the same on any site with ordinary magnet links.
 
 The dialog also appears when the extension is not configured yet, with a shortcut to settings.
 
@@ -187,7 +191,8 @@ This is intentionally lightweight: it does not need a separate daemon, but it do
 ## Security notes
 
 - The API key or username/password is stored in the browser's extension-local storage (`chrome.storage.local`), not synced to a cloud account. It is still plaintext on disk, like most browser credentials.
-- The extension requests broad host permissions so it can reach a qBittorrent server at an arbitrary LAN/VPN address. It only contacts the configured server, plus the WatchSoMuch pages it is injected into.
+- The extension requests broad host permissions so it can reach a qBittorrent server at an arbitrary LAN/VPN address. It only contacts the configured server, plus the pages it is injected into.
+- The content script is present on all sites so the “other websites” option can work, but it ignores magnet links everywhere except WatchSoMuch until you enable that option.
 - Prefer an API key over a password, and prefer a VPN/Tailscale address over exposing the qBittorrent WebUI to the public internet.
 - Do not expose the WebUI publicly without HTTPS and qBittorrent's own authentication.
 
@@ -223,7 +228,7 @@ No dependencies are required beyond Node.js and Python 3.
 
 ## Known limitations
 
-- WatchSoMuch only (by default). The interception is deliberately not global.
+- WatchSoMuch only by default. Enable **Also catch magnet links on other websites** in the options to intercept them everywhere; the WatchSoMuch-specific Direct Download / Torrent buttons remain limited to WatchSoMuch.
 - It adds whole torrents; it does not pick individual files inside a torrent.
 - TV/movie detection is heuristic, based on the URL, heading, and magnet name.
 - Moving finished files depends on the browser staying open and on qBittorrent's `setLocation` API.

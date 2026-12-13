@@ -1,6 +1,7 @@
 /*
- * WatchSoMuch content script: catches magnet clicks, asks where the torrent
- * should go, and hands it to the service worker.
+ * Content script: catches magnet clicks on WatchSoMuch (and elsewhere when the
+ * all-sites option is on), asks where the torrent should go, and hands it to
+ * the service worker.
  */
 (function () {
   'use strict';
@@ -91,6 +92,16 @@
     return 'movie';
   }
 
+  const WSM_HOST = /(^|\.)watchsomuch\.(to|com|tv|net|org|info|cc|sx|ws)$/i;
+
+  function isWatchSoMuchSite() {
+    return WSM_HOST.test(location.hostname);
+  }
+
+  function siteEnabled() {
+    return isWatchSoMuchSite() || !!(cachedSettings && cachedSettings.interceptAllSites);
+  }
+
   function magnetValue(value) {
     const text = String(value == null ? '' : value).trim();
     return /^magnet:\?/i.test(text) ? text : '';
@@ -136,6 +147,7 @@
   }
 
   function magnetFromClick(event) {
+    if (!siteEnabled()) return null;
     const target = eventElement(event);
     if (!target) return null;
 
@@ -154,7 +166,7 @@
     const direct = target.closest(
       '#btnDownloadMagnet, #btnDownloadDirect, #btnDownloadTorrent, .download-direct, .download-magnet'
     );
-    if (direct) {
+    if (direct && isWatchSoMuchSite()) {
       const explicitMagnet = direct.matches('#btnDownloadMagnet, .download-magnet');
       if (!explicitMagnet && cachedSettings && cachedSettings.interceptDirectDownload === false) return null;
       const value = findMagnetNear(direct);
