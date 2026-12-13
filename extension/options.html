@@ -1,0 +1,239 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Magnet to qBittorrent · Settings</title>
+  <link rel="stylesheet" href="options.css">
+</head>
+<body>
+  <div class="page">
+    <header class="hero">
+      <div class="brand">
+        <div class="brand-icon" aria-hidden="true">
+          <svg viewBox="0 0 32 32" width="26" height="26"><path d="M7 7v9a9 9 0 0 0 18 0V7h-5v9a4 4 0 0 1-8 0V7z" fill="currentColor"/><path d="M7 7h5v3H7zM20 7h5v3h-5z" fill="#fb7185"/></svg>
+        </div>
+        <div>
+          <h1>Magnet to qBittorrent</h1>
+          <p>WatchSoMuch magnet links, straight to your server.</p>
+        </div>
+      </div>
+      <span class="state-pill" id="setup-state">Loading…</span>
+    </header>
+
+    <main>
+      <section class="card" aria-labelledby="connection-title">
+        <div class="card-head">
+          <div>
+            <h2 id="connection-title">qBittorrent server</h2>
+            <p>Where the extension sends torrents. The WebUI must be enabled in qBittorrent.</p>
+          </div>
+        </div>
+
+        <label class="field">
+          <span class="label">WebUI address</span>
+          <input id="server-url" type="url" inputmode="url" autocomplete="url" spellcheck="false"
+                 placeholder="http://192.168.1.10:8080">
+          <span class="hint">Include <code>http://</code> or <code>https://</code> and the port. On a phone, use an address the phone can reach (LAN IP or VPN address).</span>
+        </label>
+
+        <div class="field">
+          <span class="label">Authentication</span>
+          <div class="auth-options" role="radiogroup" aria-label="Authentication method">
+            <label class="auth-option">
+              <input type="radio" name="auth-mode" value="api">
+              <span>
+                <strong>API key</strong>
+                <small>Recommended. qBittorrent 5.2 or newer.</small>
+              </span>
+            </label>
+            <label class="auth-option">
+              <input type="radio" name="auth-mode" value="password">
+              <span>
+                <strong>Username &amp; password</strong>
+                <small>Older qBittorrent versions.</small>
+              </span>
+            </label>
+            <label class="auth-option">
+              <input type="radio" name="auth-mode" value="none">
+              <span>
+                <strong>No authentication</strong>
+                <small>“Bypass authentication” is enabled.</small>
+              </span>
+            </label>
+          </div>
+        </div>
+
+        <div class="auth-fields" id="api-fields">
+          <label class="field">
+            <span class="label">API key</span>
+            <input id="api-key" type="password" autocomplete="off" spellcheck="false" placeholder="qbt_…">
+            <span class="hint">In qBittorrent open <strong>Options → WebUI → API keys</strong> and create a key. The key is stored only in this browser profile.</span>
+          </label>
+        </div>
+
+        <div class="auth-fields" id="password-fields" hidden>
+          <div class="two-col">
+            <label class="field">
+              <span class="label">Username</span>
+              <input id="username" type="text" autocomplete="username" spellcheck="false">
+            </label>
+            <label class="field">
+              <span class="label">Password</span>
+              <input id="password" type="password" autocomplete="current-password">
+            </label>
+          </div>
+          <p class="hint">Some browsers block qBittorrent’s session cookie. If the password keeps failing, use an API key or allow your device in qBittorrent’s “Bypass authentication” list.</p>
+        </div>
+
+        <div class="auth-fields" id="none-fields" hidden>
+          <p class="hint">Use this only when qBittorrent is already configured to skip authentication for this device.</p>
+        </div>
+
+        <div class="test-row">
+          <button type="button" class="btn" id="test-connection">Test connection</button>
+          <button type="button" class="btn btn-quiet" id="open-webui">Open WebUI</button>
+        </div>
+        <div class="result" id="test-result" hidden></div>
+      </section>
+
+      <section class="card" aria-labelledby="storage-title">
+        <div class="card-head">
+          <div>
+            <h2 id="storage-title">Storage locations</h2>
+            <p>Each location is a folder qBittorrent can write to. A category is created automatically if it does not exist.</p>
+          </div>
+        </div>
+
+        <div class="storage-list" id="storage-list"></div>
+        <button type="button" class="btn btn-quiet add-storage" id="add-storage">+ Add storage location</button>
+
+        <div class="callout">
+          <strong>Paths are on the qBittorrent machine, not this device.</strong>
+          Use absolute paths such as <code>/mnt/media/Movies</code> or <code>D:\Media\TV</code>. If “Move finished to” is set, the extension asks qBittorrent to move the torrent there once it finishes downloading.
+        </div>
+      </section>
+
+      <section class="card" aria-labelledby="defaults-title">
+        <div class="card-head">
+          <div>
+            <h2 id="defaults-title">Defaults</h2>
+            <p>The dialog preselects these locations based on what WatchSoMuch page you are on.</p>
+          </div>
+        </div>
+        <div class="two-col">
+          <label class="field">
+            <span class="label">Movies</span>
+            <select id="default-movie" class="input-select"></select>
+          </label>
+          <label class="field">
+            <span class="label">TV shows</span>
+            <select id="default-tv" class="input-select"></select>
+          </label>
+        </div>
+      </section>
+
+      <section class="card" aria-labelledby="behavior-title">
+        <div class="card-head">
+          <div>
+            <h2 id="behavior-title">Behaviour</h2>
+            <p>Fine-tune what happens when you click a download button.</p>
+          </div>
+        </div>
+
+        <label class="check">
+          <input type="checkbox" id="ask-before-adding">
+          <span>
+            <strong>Ask before adding</strong>
+            <small>Show the folder and category dialog every time. Turn this off to add with the defaults immediately.</small>
+          </span>
+        </label>
+        <label class="check">
+          <input type="checkbox" id="intercept-direct">
+          <span>
+            <strong>Also catch “Direct download”</strong>
+            <small>Use the magnet link when you click Direct Download or Torrent on WatchSoMuch.</small>
+          </span>
+        </label>
+        <label class="check">
+          <input type="checkbox" id="add-paused">
+          <span>
+            <strong>Add paused by default</strong>
+            <small>The dialog still lets you change it for each torrent.</small>
+          </span>
+        </label>
+        <label class="check">
+          <input type="checkbox" id="auto-move">
+          <span>
+            <strong>Move finished downloads</strong>
+            <small>Move completed torrents to their storage location’s “Move finished to” folder. Checks run about once a minute while the browser is open, and whenever you open a WatchSoMuch page or these settings.</small>
+          </span>
+        </label>
+
+        <label class="field tags-field">
+          <span class="label">qBittorrent tags <span class="hint">(optional)</span></span>
+          <input id="tags" type="text" spellcheck="false" placeholder="watchsomuch">
+          <span class="hint">Comma-separated tags added to every new torrent. Handy for filtering in qBittorrent.</span>
+        </label>
+      </section>
+
+      <section class="card" aria-labelledby="diag-title">
+        <div class="card-head">
+          <div>
+            <h2 id="diag-title">Finished-download queue</h2>
+            <p>Torrents waiting to be moved once they reach 100%.</p>
+          </div>
+        </div>
+        <div class="diag-actions">
+          <button type="button" class="btn btn-quiet" id="check-moves">Check now</button>
+          <button type="button" class="btn btn-quiet btn-danger" id="clear-moves">Clear queue</button>
+          <span class="diag-status" id="queue-status">No pending moves.</span>
+        </div>
+        <ul class="queue" id="queue-list"></ul>
+        <details class="history">
+          <summary>Recent moves</summary>
+          <ul class="queue" id="history-list"></ul>
+        </details>
+      </section>
+    </main>
+
+    <footer class="savebar">
+      <span class="save-status" id="save-status">Loading settings…</span>
+      <div class="save-actions">
+        <button type="button" class="btn" id="reload">Discard changes</button>
+        <button type="button" class="btn btn-primary" id="save">Save settings</button>
+      </div>
+    </footer>
+  </div>
+
+  <template id="storage-template">
+    <div class="storage-row">
+      <div class="storage-head">
+        <input class="storage-name" data-field="name" type="text" placeholder="Storage name" aria-label="Storage name" spellcheck="false">
+        <button type="button" class="icon-btn" data-action="remove" title="Remove this location" aria-label="Remove this location">×</button>
+      </div>
+      <div class="storage-grid">
+        <label class="field">
+          <span class="label">Category</span>
+          <input data-field="category" type="text" list="category-options" placeholder="movies" autocomplete="off" spellcheck="false">
+        </label>
+        <label class="field">
+          <span class="label">Save files to</span>
+          <input data-field="savePath" type="text" list="path-options" placeholder="qBittorrent default folder" autocomplete="off" spellcheck="false">
+        </label>
+        <label class="field">
+          <span class="label">Move finished to</span>
+          <input data-field="movePath" type="text" list="path-options" placeholder="Leave blank to keep in place" autocomplete="off" spellcheck="false">
+        </label>
+      </div>
+    </div>
+  </template>
+
+  <datalist id="category-options"></datalist>
+  <datalist id="path-options"></datalist>
+  <div class="toast" id="toast" role="status"></div>
+
+  <script src="lib/config.js"></script>
+  <script src="options.js"></script>
+</body>
+</html>

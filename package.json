@@ -1,0 +1,11 @@
+{
+  "name": "watchsomuch-magnet-qbittorrent",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Browser extension that sends WatchSoMuch magnet links to qBittorrent with folder selection and a finished-download mover.",
+  "scripts": {
+    "test": "node --test tests/*.test.js",
+    "icons": "python3 scripts/make_icons.py",
+    "package": "python3 scripts/package.py"
+  }
+}

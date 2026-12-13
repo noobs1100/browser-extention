@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Magnet to qBittorrent</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <header class="head">
+    <div class="brand">
+      <div class="brand-icon" aria-hidden="true">
+        <svg viewBox="0 0 32 32" width="20" height="20"><path d="M7 7v9a9 9 0 0 0 18 0V7h-5v9a4 4 0 0 1-8 0V7z" fill="currentColor"/><path d="M7 7h5v3H7zM20 7h5v3h-5z" fill="#fb7185"/></svg>
+      </div>
+      <div>
+        <h1>Magnet → qBittorrent</h1>
+        <p>WatchSoMuch helper</p>
+      </div>
+    </div>
+    <span class="pill" id="state-pill">Loading</span>
+  </header>
+
+  <main>
+    <section class="server">
+      <div class="server-row">
+        <span class="server-label">Server</span>
+        <span class="server-value" id="server-value">Not configured</span>
+      </div>
+      <div class="server-actions">
+        <button type="button" class="btn btn-primary" id="open-server">Open qBittorrent</button>
+        <button type="button" class="btn" id="open-options">Settings</button>
+      </div>
+    </section>
+
+    <section class="queue">
+      <div class="section-head">
+        <h2>Finished-download queue</h2>
+        <span class="count" id="queue-count">0</span>
+      </div>
+      <ul id="queue-list"></ul>
+      <p class="empty" id="queue-empty">No torrents waiting to be moved.</p>
+    </section>
+
+    <section class="hint-box" id="setup-hint" hidden>
+      <strong>Finish setting up.</strong>
+      Add your qBittorrent server, API key and storage folders to start using magnet links.
+      <button type="button" class="link" id="hint-options">Open settings</button>
+    </section>
+
+    <p class="note" id="ask-note">Click a magnet link on WatchSoMuch to choose a folder and add it.</p>
+  </main>
+
+  <footer class="foot">
+    <button type="button" class="link" id="open-site">Open WatchSoMuch</button>
+    <span id="version">v1.0.0</span>
+  </footer>
+
+  <script src="lib/config.js"></script>
+  <script src="popup.js"></script>
+</body>
+</html>

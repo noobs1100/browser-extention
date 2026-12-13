@@ -1,0 +1,234 @@
+<p align="center">
+  <img src="assets/icon.svg" width="72" height="72" alt="">
+</p>
+
+<h1 align="center">Magnet to qBittorrent for WatchSoMuch</h1>
+
+<p align="center">
+  Click a magnet link on WatchSoMuch, choose a folder, and send it to qBittorrent.
+  Finished downloads can move to a separate folder automatically.
+</p>
+
+---
+
+## What it does
+
+- Intercepts clicks on WatchSoMuch magnet links (and optionally the **Direct download** / **Torrent** buttons).
+- Opens a small dialog before adding, showing the release name and asking for:
+  - movie or TV show (detected from the page, but changeable),
+  - storage location,
+  - save folder on the qBittorrent server,
+  - category,
+  - paused or started immediately.
+- Adds the magnet through the qBittorrent WebUI API.
+- Optionally watches the torrent and calls qBittorrent's **Set location** when it reaches 100%, moving it to the configured finished folder.
+- Keeps credentials and paths in extension settings, never on the WatchSoMuch page.
+
+## Requirements
+
+- qBittorrent with **WebUI enabled** and reachable from the browser.
+- qBittorrent **5.2+** for API-key authentication (recommended). Older versions can use a username and password.
+- Chrome, Edge, Brave, Vivaldi, or another Chromium browser on desktop.
+- On iPhone/iPad: **Orion Browser by Kagi**, which can install WebExtensions. Safari cannot install arbitrary extensions.
+
+> The extension talks directly to your qBittorrent server. It does not use a cloud service and sends no telemetry.
+
+## Install on desktop (Chrome / Edge / Brave)
+
+1. Open `chrome://extensions` (or `edge://extensions`).
+2. Turn on **Developer mode**.
+3. Click **Load unpacked** and select the `extension/` folder from this repository.
+4. Pin the extension so the toolbar icon is easy to reach.
+5. Open the extension's **Settings** page and follow [Configure](#configure) below.
+
+There is no build step. The `extension/` folder is the unpacked extension.
+
+## Install on iPhone / iPad (Orion)
+
+1. Install **Orion Browser** by Kagi from the App Store.
+2. Tap **⋯ → Settings**, scroll to the **Extensions** group, and turn on **Chrome extensions** (Firefox extensions can stay off).
+3. Download [`dist/watchsomuch-magnet-qbittorrent-1.0.0.zip`](dist/watchsomuch-magnet-qbittorrent-1.0.0.zip) to the device (AirDrop, Files, iCloud Drive, or the GitHub file page).
+4. Tap **⋯ → Extensions → +**, choose the file-based extension option, and pick the zip file.
+
+If Orion refuses the zip, unzip it first:
+
+1. In the **Files** app, long-press the zip and choose **Uncompress**.
+2. Move the resulting folder into **On My iPhone / iPad → Orion → Extensions**.
+3. Open Orion → **⋯ → Extensions → +** and choose that folder (the folder itself, not a file inside it). On some versions you can pick `manifest.json` instead.
+
+Orion on iOS is beta and aggressively suspends background work. The one-minute alarm may not fire while Orion is suspended, so the extension also checks for finished downloads when you open a WatchSoMuch page, the popup, or settings. Allow Orion to access the local network when iOS asks; otherwise it cannot reach a LAN qBittorrent server.
+
+### Building the zip yourself
+
+```bash
+npm run package
+# or
+python3 scripts/package.py
+```
+
+The zip is written to `dist/`. Its contents are the files inside `extension/`, with `manifest.json` at the zip root.
+
+## Configure
+
+Open the extension's settings page (toolbar icon → **Settings**).
+
+### 1. qBittorrent server
+
+Enter the full WebUI address, including the port, for example:
+
+```text
+http://192.168.1.10:8080
+```
+
+- Use an address the browser can actually reach. On a phone that usually means the LAN IP of the server, or a Tailscale/VPN address.
+- If qBittorrent runs on the same machine as the browser, `http://127.0.0.1:8080` works.
+
+### 2. Authentication
+
+**API key (recommended)**
+
+In qBittorrent open **Options → WebUI → API keys**, create a key, and paste it into the extension. This works on qBittorrent 5.2 and newer and avoids the CSRF/session-cookie problems that password logins can hit in background contexts.
+
+**Username and password**
+
+Works with older versions. Some browsers restrict qBittorrent's session cookie for background requests. If login keeps failing, use an API key, or add the browser's IP to qBittorrent's **Bypass authentication for clients** list and choose **No authentication**.
+
+**No authentication**
+
+Only use this when qBittorrent is already configured to bypass authentication for your device.
+
+Click **Test connection**. A successful test shows the qBittorrent version, WebAPI version, default save path, and categories.
+
+### 3. Storage locations
+
+Add one or more locations. Each location has:
+
+| Field | Meaning |
+| --- | --- |
+| **Name** | Label shown in the add dialog. |
+| **Category** | qBittorrent category. Created automatically if missing. Leave blank for none. |
+| **Save files to** | Absolute download folder on the qBittorrent machine. Leave blank for qBittorrent's default. |
+| **Move finished to** | Absolute folder to move the torrent to after it finishes. Leave blank to keep it where it downloaded. |
+
+Example locations:
+
+- Movies: category `movies`, save `/mnt/media/downloads/movies`, move `/mnt/media/Movies`
+- TV: category `tv`, save `/mnt/media/downloads/tv`, move `/mnt/media/TV Shows`
+
+Paths are on the **server**, not the browser device. qBittorrent must be able to create and write those folders. Moving across filesystems makes qBittorrent copy the data, which can be slow.
+
+### 4. Defaults and behaviour
+
+- Pick the default movie and TV storage locations.
+- **Ask before adding** is on by default, which is the folder-selection dialog. Turn it off to add with the defaults immediately.
+- **Also catch “Direct download”** uses the magnet link when you click Direct Download or Torrent.
+- **Add paused** sets the default state in the dialog.
+- **Move finished downloads** enables the one-minute completion check. It requires the browser to stay open.
+- **Tags** are applied to every torrent, default `watchsomuch`.
+
+## Using it
+
+1. Open a movie or TV episode on WatchSoMuch and load its download panel.
+2. Click **Download Magnet**.
+3. In the dialog, confirm the type, storage location, save folder, category, and paused state.
+4. Click **Add torrent**.
+5. After the success screen, use **Open qBittorrent** to inspect it.
+
+The dialog also appears when the extension is not configured yet, with a shortcut to settings.
+
+## How the finished-download mover works
+
+- On add, if the selected location has a **Move finished to** path and the feature is enabled, the extension records the torrent's infohash in `chrome.storage.local`.
+- An alarm wakes the service worker about once a minute while the browser is open.
+- It asks qBittorrent for those torrents. Once one is complete (`amount_left` is 0), it calls `POST /api/v2/torrents/setLocation`.
+- Successful moves appear under **Settings → Finished-download queue → Recent moves**.
+- If a move fails (bad path, permissions, torrent removed), it is retried a few times, then recorded as failed.
+
+This is intentionally lightweight: it does not need a separate daemon, but it does depend on the browser being open. For a server-side always-on setup, Sonarr/Radarr or qBittorrent's own category paths are a better fit.
+
+## Troubleshooting
+
+**“Could not reach …”**
+
+- Check the WebUI port and that **WebUI → Web User Interface** is enabled.
+- Bind the WebUI to `0.0.0.0` (or the LAN interface), not only `127.0.0.1`, if the browser is on another device.
+- Check the firewall on the qBittorrent machine and that the device is on the same LAN/VPN.
+- If **Host header validation** is enabled in qBittorrent, add the address you use to the allowed list or disable validation.
+
+**HTTP 401 / “rejected the API key”**
+
+- Create a fresh key under **Options → WebUI → API keys** and paste it without extra spaces.
+- Older qBittorrent versions do not support API keys; switch to username and password or no authentication.
+
+**HTTP 403 / login succeeds but the next request fails**
+
+- This is usually the session cookie or CSRF check. Prefer an API key.
+- As a fallback, enable qBittorrent's bypass list for the device and use **No authentication**.
+
+**qBittorrent says “Fails” when adding**
+
+- The save path probably does not exist or is not writable by qBittorrent.
+- The category may be invalid on older versions. Leave the category blank and try again.
+- Check the qBittorrent log (**View → Log**) for the exact reason.
+
+**Auto-move never happens**
+
+- Confirm **Move finished downloads** is on and the location has a **Move finished to** path.
+- Keep the browser open long enough for the alarm to run.
+- Check **Settings → Finished-download queue**: pending items show the target path, failures show a tooltip.
+- The path must exist on the qBittorrent server and be writable.
+
+**The dialog does not appear on WatchSoMuch**
+
+- Reload the page after installing the extension.
+- The site occasionally changes domains. Add the current domain to `content_scripts[].matches` in `extension/manifest.json` and reload the extension.
+- If a different userscript or extension also intercepts magnet clicks, disable it temporarily.
+
+## Security notes
+
+- The API key or username/password is stored in the browser's extension-local storage (`chrome.storage.local`), not synced to a cloud account. It is still plaintext on disk, like most browser credentials.
+- The extension requests broad host permissions so it can reach a qBittorrent server at an arbitrary LAN/VPN address. It only contacts the configured server, plus the WatchSoMuch pages it is injected into.
+- Prefer an API key over a password, and prefer a VPN/Tailscale address over exposing the qBittorrent WebUI to the public internet.
+- Do not expose the WebUI publicly without HTTPS and qBittorrent's own authentication.
+
+## Project layout
+
+```text
+extension/
+  manifest.json      MV3 manifest
+  background.js      qBittorrent client, add flow, finished-mover alarm
+  content.js         magnet interception + add dialog
+  content.css        dialog styles (scoped under #wsm2qb-root)
+  options.html/js/css
+  popup.html/js/css
+  lib/config.js      shared settings schema/defaults
+  lib/magnet.js      magnet parsing + infohash normalization
+  icons/             generated PNG icons
+scripts/
+  make_icons.py      dependency-free PNG icon generator
+  package.py         builds dist/*.zip for Orion/sideloading
+tests/               node:test suites
+dist/                packaged zips
+```
+
+## Development
+
+```bash
+npm test          # unit tests (config + magnet + manifest checks)
+npm run icons     # regenerate extension/icons/*.png
+npm run package   # build dist/watchsomuch-magnet-qbittorrent-<version>.zip
+```
+
+No dependencies are required beyond Node.js and Python 3.
+
+## Known limitations
+
+- WatchSoMuch only (by default). The interception is deliberately not global.
+- It adds whole torrents; it does not pick individual files inside a torrent.
+- TV/movie detection is heuristic, based on the URL, heading, and magnet name.
+- Moving finished files depends on the browser staying open and on qBittorrent's `setLocation` API.
+- Site markup changes can break interception; reloading the extension after updating `manifest.json` is required for domain changes.
+
+## License
+
+No license has been added yet. Treat the code as private until one is chosen.

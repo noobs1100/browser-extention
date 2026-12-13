@@ -1,0 +1,404 @@
+'use strict';
+
+/*
+ * Small integration harness for the service worker: runs background.js in a
+ * VM with mocked Chrome APIs and fetch, then drives the real message handler.
+ */
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+
+const EXT = path.join(__dirname, '..', 'extension');
+const BACKGROUND = fs.readFileSync(path.join(EXT, 'background.js'), 'utf8');
+
+const EXT_SENDER = { url: 'chrome-extension://test/options.html' };
+const TAB_SENDER = { tab: { id: 1 }, url: 'https://watchsomuch.to/Movie/1/Test' };
+
+function createHarness(options) {
+  const opts = options || {};
+  const storage = {};
+  const calls = [];
+  const categories = new Map();
+  let messageListener = null;
+  let alarmListener = null;
+  let torrents = opts.torrents || [];
+
+  function makeResponse(status, body) {
+    return {
+      ok: status >= 200 && status < 300,
+      status: status,
+      text: async function () { return body == null ? '' : String(body); }
+    };
+  }
+
+  function fields(body) {
+    if (body instanceof FormData) {
+      const out = {};
+      body.forEach(function (value, key) { out[key] = value; });
+      return out;
+    }
+    return body;
+  }
+
+  const fetchMock = async function (url, init) {
+    const request = {
+      url: String(url),
+      method: (init && init.method) || 'GET',
+      headers: (init && init.headers) || {},
+      body: fields(init && init.body)
+    };
+    calls.push(request);
+
+    const pathname = new URL(request.url).pathname;
+    if (pathname === '/api/v2/auth/login') return makeResponse(200, 'Ok.');
+    if (pathname === '/api/v2/app/version') return makeResponse(200, 'v5.2.0');
+    if (pathname === '/api/v2/app/webapiVersion') return makeResponse(200, '2.14.1');
+    if (pathname === '/api/v2/app/defaultSavePath') return makeResponse(200, '/downloads');
+    if (pathname === '/api/v2/torrents/categories') {
+      const out = {};
+      categories.forEach(function (value, key) {
+        out[key] = { name: key, savePath: value, downloadPath: value };
+      });
+      return makeResponse(200, JSON.stringify(out));
+    }
+    if (pathname === '/api/v2/torrents/createCategory') {
+      categories.set(request.body.category, request.body.savePath || '');
+      return makeResponse(200, '');
+    }
+    if (pathname === '/api/v2/torrents/add') return makeResponse(200, 'Ok.');
+    if (pathname === '/api/v2/torrents/info') return makeResponse(200, JSON.stringify(torrents));
+    if (pathname === '/api/v2/torrents/setLocation') return makeResponse(200, '');
+    return makeResponse(404, 'not found');
+  };
+
+  const chrome = {
+    storage: {
+      local: {
+        get: async function (keys) {
+          if (keys == null) return Object.assign({}, storage);
+          if (typeof keys === 'string') {
+            return keys in storage ? { [keys]: storage[keys] } : {};
+          }
+          if (Array.isArray(keys)) {
+            const out = {};
+            keys.forEach(function (key) {
+              if (key in storage) out[key] = storage[key];
+            });
+            return out;
+          }
+          const out = {};
+          Object.keys(keys).forEach(function (key) {
+            out[key] = key in storage ? storage[key] : keys[key];
+          });
+          return out;
+        },
+        set: async function (values) {
+          Object.assign(storage, values);
+        }
+      },
+      onChanged: { addListener: function () {} }
+    },
+    action: {
+      setBadgeText: async function () {},
+      setBadgeBackgroundColor: async function () {},
+      setBadgeTextColor: async function () {}
+    },
+    alarms: {
+      get: async function () { return null; },
+      clear: async function () { return true; },
+      create: async function () { return undefined; },
+      onAlarm: {
+        addListener: function (listener) { alarmListener = listener; }
+      }
+    },
+    runtime: {
+      getURL: function (value) { return 'chrome-extension://test/' + value; },
+      openOptionsPage: async function () {},
+      onMessage: {
+        addListener: function (listener) { messageListener = listener; }
+      },
+      onInstalled: { addListener: function () {} },
+      onStartup: { addListener: function () {} }
+    },
+    tabs: {
+      create: async function () {}
+    }
+  };
+
+  const context = vm.createContext({
+    console: console,
+    chrome: chrome,
+    fetch: fetchMock,
+    FormData: FormData,
+    URL: URL,
+    URLSearchParams: URLSearchParams,
+    setTimeout: setTimeout,
+    clearTimeout: clearTimeout,
+    Map: Map,
+    Set: Set,
+    Promise: Promise,
+    Date: Date,
+    Math: Math,
+    JSON: JSON,
+    Object: Object,
+    Array: Array,
+    String: String,
+    Number: Number,
+    Error: Error,
+    TypeError: TypeError,
+    RegExp: RegExp
+  });
+  context.self = context;
+  context.globalThis = context;
+  context.importScripts = function () {
+    Array.prototype.slice.call(arguments).forEach(function (file) {
+      const source = fs.readFileSync(path.join(EXT, file), 'utf8');
+      vm.runInContext(source, context, { filename: file });
+    });
+  };
+
+  vm.runInContext(BACKGROUND, context, { filename: 'background.js' });
+
+  function send(message, sender) {
+    return new Promise(function (resolve, reject) {
+      if (!messageListener) {
+        reject(new Error('background did not register a message listener'));
+        return;
+      }
+      messageListener(message, sender || EXT_SENDER, function (response) {
+        resolve(response);
+      });
+    });
+  }
+
+  function setTorrents(value) {
+    torrents = value;
+  }
+
+  return {
+    storage: storage,
+    calls: calls,
+    categories: categories,
+    send: send,
+    setTorrents: setTorrents,
+    alarmListener: function () { return alarmListener; }
+  };
+}
+
+const SETTINGS = {
+  serverUrl: 'http://192.168.1.10:8080',
+  authMode: 'api',
+  apiKey: 'qbt_test_key',
+  storages: [
+    {
+      id: 'movies',
+      name: 'Movies',
+      category: 'movies',
+      savePath: '/downloads/movies',
+      movePath: '/media/Movies'
+    },
+    {
+      id: 'tv',
+      name: 'TV',
+      category: 'tv',
+      savePath: '/downloads/tv',
+      movePath: ''
+    }
+  ],
+  defaultMovieStorage: 'movies',
+  defaultTvStorage: 'tv',
+  askBeforeAdding: true,
+  addPaused: false,
+  autoMoveCompleted: true,
+  tags: 'watchsomuch'
+};
+
+const MAGNET = 'magnet:?xt=urn:btih:2a0dedd467fa6b2f8718e85c0d29ac63b662aacb&dn=Clayface%20%282026%29%20%5B1080p%5D';
+
+test('saves settings and adds a magnet to qBittorrent with the chosen folder', async function () {
+  const harness = createHarness();
+
+  const saved = await harness.send({ type: 'settings:save', settings: SETTINGS }, EXT_SENDER);
+  assert.equal(saved.ok, true);
+  assert.equal(saved.settings.serverUrl, SETTINGS.serverUrl);
+
+  const added = await harness.send({
+    type: 'wsm:add',
+    payload: {
+      magnet: MAGNET,
+      name: 'Clayface (2026)',
+      storageId: 'movies',
+      category: 'movies',
+      savePath: '/downloads/movies',
+      paused: false
+    }
+  }, TAB_SENDER);
+
+  assert.equal(added.ok, true, added.error);
+  assert.equal(added.result.hash, '2a0dedd467fa6b2f8718e85c0d29ac63b662aacb');
+  assert.equal(added.moveScheduled, true);
+
+  const create = harness.calls.find(function (call) {
+    return call.url.endsWith('/api/v2/torrents/createCategory');
+  });
+  assert.ok(create, 'category should be created');
+  assert.equal(create.body.category, 'movies');
+  assert.equal(create.body.savePath, '/downloads/movies');
+
+  const add = harness.calls.find(function (call) {
+    return call.url.endsWith('/api/v2/torrents/add');
+  });
+  assert.ok(add, 'torrents/add should be called');
+  assert.equal(add.body.urls, MAGNET);
+  assert.equal(add.body.savepath, '/downloads/movies');
+  assert.equal(add.body.category, 'movies');
+  assert.equal(add.body.tags, 'watchsomuch');
+  assert.equal(add.body.paused, 'false');
+  assert.equal(add.body.stopped, 'false');
+  assert.equal(add.headers.Authorization, 'Bearer qbt_test_key');
+
+  assert.equal(harness.storage.pendingMoves.length, 1);
+  assert.equal(harness.storage.pendingMoves[0].to, '/media/Movies');
+});
+
+test('moves a finished torrent and clears the pending entry', async function () {
+  const harness = createHarness({
+    torrents: [{
+      hash: '2a0dedd467fa6b2f8718e85c0d29ac63b662aacb',
+      name: 'Clayface (2026)',
+      save_path: '/downloads/movies/Clayface (2026)',
+      size: 1000,
+      amount_left: 0,
+      progress: 1
+    }]
+  });
+
+  await harness.send({ type: 'settings:save', settings: SETTINGS }, EXT_SENDER);
+  harness.storage.pendingMoves = [{
+    hash: '2a0dedd467fa6b2f8718e85c0d29ac63b662aacb',
+    name: 'Clayface (2026)',
+    to: '/media/Movies',
+    serverUrl: SETTINGS.serverUrl,
+    addedAt: Date.now(),
+    attempts: 0
+  }];
+
+  const checked = await harness.send({ type: 'moves:check' }, EXT_SENDER);
+  assert.equal(checked.ok, true, checked.error);
+  assert.equal(checked.result.moved, 1);
+  assert.equal(checked.result.pending, 0);
+
+  const move = harness.calls.find(function (call) {
+    return call.url.endsWith('/api/v2/torrents/setLocation');
+  });
+  assert.ok(move, 'setLocation should be called');
+  assert.equal(move.body.hashes, '2a0dedd467fa6b2f8718e85c0d29ac63b662aacb');
+  assert.equal(move.body.location, '/media/Movies');
+
+  assert.equal(harness.storage.pendingMoves.length, 0);
+  assert.equal(harness.storage.moveHistory.length, 1);
+  assert.equal(harness.storage.moveHistory[0].ok, true);
+});
+
+test('does not move a torrent that is still downloading', async function () {
+  const harness = createHarness({
+    torrents: [{
+      hash: '2a0dedd467fa6b2f8718e85c0d29ac63b662aacb',
+      name: 'Clayface (2026)',
+      save_path: '/downloads/movies/Clayface (2026)',
+      size: 1000,
+      amount_left: 400,
+      progress: 0.6
+    }]
+  });
+
+  await harness.send({ type: 'settings:save', settings: SETTINGS }, EXT_SENDER);
+  harness.storage.pendingMoves = [{
+    hash: '2a0dedd467fa6b2f8718e85c0d29ac63b662aacb',
+    name: 'Clayface (2026)',
+    to: '/media/Movies',
+    serverUrl: SETTINGS.serverUrl,
+    addedAt: Date.now(),
+    attempts: 0
+  }];
+
+  const checked = await harness.send({ type: 'moves:check' }, EXT_SENDER);
+  assert.equal(checked.ok, true, checked.error);
+  assert.equal(checked.result.moved, 0);
+  assert.equal(harness.storage.pendingMoves.length, 1);
+
+  const move = harness.calls.find(function (call) {
+    return call.url.endsWith('/api/v2/torrents/setLocation');
+  });
+  assert.equal(move, undefined);
+});
+
+test('test connection reports version, API version and categories', async function () {
+  const harness = createHarness();
+  harness.categories.set('movies', '/media/Movies');
+
+  const response = await harness.send({
+    type: 'qb:test',
+    settings: SETTINGS
+  }, EXT_SENDER);
+
+  assert.equal(response.ok, true, response.error);
+  assert.equal(response.result.version, 'v5.2.0');
+  assert.equal(response.result.apiVersion, '2.14.1');
+  assert.equal(response.result.defaultSavePath, '/downloads');
+  assert.deepEqual(response.result.categories.map(function (item) { return item.name; }), ['movies']);
+
+  const versionCall = harness.calls.find(function (call) {
+    return call.url.endsWith('/api/v2/app/version');
+  });
+  assert.equal(versionCall.headers.Authorization, 'Bearer qbt_test_key');
+});
+
+test('rejects settings:get from a content script', async function () {
+  const harness = createHarness();
+  const response = await harness.send({ type: 'settings:get' }, TAB_SENDER);
+  assert.equal(response.ok, false);
+  assert.equal(response.code, 'forbidden');
+});
+
+test('accepts settings:get from an extension page that is itself in a tab', async function () {
+  const harness = createHarness();
+  const response = await harness.send({ type: 'settings:get' }, {
+    tab: { id: 2 },
+    url: 'chrome-extension://test/options.html'
+  });
+  assert.equal(response.ok, true);
+  assert.equal(response.settings.serverUrl, '');
+  assert.equal(response.settings.storages.length, 2);
+});
+
+test('a content script can trigger the finished-download check', async function () {
+  const harness = createHarness({
+    torrents: [{
+      hash: '2a0dedd467fa6b2f8718e85c0d29ac63b662aacb',
+      save_path: '/downloads/movies/Clayface (2026)',
+      size: 100,
+      amount_left: 0,
+      progress: 1
+    }]
+  });
+  await harness.send({ type: 'settings:save', settings: SETTINGS }, EXT_SENDER);
+
+  const response = await harness.send({ type: 'moves:trigger' }, TAB_SENDER);
+  assert.equal(response.ok, true);
+  assert.equal(response.result.pending, 0);
+});
+
+test('public settings hide credentials', async function () {
+  const harness = createHarness();
+  await harness.send({ type: 'settings:save', settings: SETTINGS }, EXT_SENDER);
+
+  const response = await harness.send({ type: 'wsm:public' }, TAB_SENDER);
+  assert.equal(response.ok, true);
+  assert.equal(response.settings.configured, true);
+  assert.equal('apiKey' in response.settings, false);
+  assert.equal(JSON.stringify(response.settings).includes('qbt_test_key'), false);
+});

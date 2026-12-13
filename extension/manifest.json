@@ -1,0 +1,63 @@
+{
+  "manifest_version": 3,
+  "name": "Magnet to qBittorrent for WatchSoMuch",
+  "short_name": "WSM → qBittorrent",
+  "version": "1.0.0",
+  "description": "Click a magnet on WatchSoMuch, pick a folder, and send it straight to qBittorrent. Finished downloads can be moved automatically.",
+  "permissions": [
+    "storage",
+    "alarms"
+  ],
+  "host_permissions": [
+    "http://*/*",
+    "https://*/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_title": "Magnet to qBittorrent",
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "32": "icons/icon32.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "options_ui": {
+    "page": "options.html",
+    "open_in_tab": true
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "*://*.watchsomuch.to/*",
+        "*://*.watchsomuch.com/*",
+        "*://*.watchsomuch.tv/*",
+        "*://*.watchsomuch.net/*",
+        "*://*.watchsomuch.org/*",
+        "*://*.watchsomuch.info/*",
+        "*://*.watchsomuch.cc/*",
+        "*://*.watchsomuch.sx/*",
+        "*://*.watchsomuch.ws/*"
+      ],
+      "css": [
+        "content.css"
+      ],
+      "js": [
+        "lib/config.js",
+        "lib/magnet.js",
+        "content.js"
+      ],
+      "run_at": "document_start",
+      "all_frames": false
+    }
+  ]
+}
