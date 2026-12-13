@@ -13,7 +13,7 @@
 
 ## What it does
 
-- Intercepts clicks on WatchSoMuch magnet links (and optionally the **Direct download** / **Torrent** buttons).
+- Intercepts clicks on every magnet link on WatchSoMuch, including links added later by the AJAX download panel, as well as the **Direct download** / **Torrent** buttons (optional).
 - Opens a small dialog before adding, showing the release name and asking for:
   - movie or TV show (detected from the page, but changeable),
   - storage location,
@@ -129,7 +129,7 @@ Paths are on the **server**, not the browser device. qBittorrent must be able to
 ## Using it
 
 1. Open a movie or TV episode on WatchSoMuch and load its download panel.
-2. Click **Download Magnet**.
+2. Click **Download Magnet** — or any other magnet link on the page. The extension also understands the download panel loaded through AJAX.
 3. In the dialog, confirm the type, storage location, save folder, category, and paused state.
 4. Click **Add torrent**.
 5. After the success screen, use **Open qBittorrent** to inspect it.

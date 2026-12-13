@@ -15,6 +15,7 @@
   let root = null;
   let modal = null;
   let busy = false;
+  let pending = false;
   let cachedSettings = null;
   let modalToken = 0;
   let lastMovesCheck = 0;
@@ -90,29 +91,74 @@
     return 'movie';
   }
 
+  function magnetValue(value) {
+    const text = String(value == null ? '' : value).trim();
+    return /^magnet:\?/i.test(text) ? text : '';
+  }
+
+  function eventElement(event) {
+    const path = typeof event.composedPath === 'function' ? event.composedPath() : [];
+    for (let i = 0; i < path.length; i += 1) {
+      if (path[i] instanceof Element) return path[i];
+    }
+    const target = event.target;
+    if (target instanceof Element) return target;
+    if (target && target.parentElement instanceof Element) return target.parentElement;
+    return null;
+  }
+
+  function findMagnetNear(element) {
+    const attributes = ['href', 'data-magnet', 'data-magnet-link', 'data-clipboard-text'];
+    for (let i = 0; i < attributes.length; i += 1) {
+      const found = magnetValue(element.getAttribute(attributes[i]));
+      if (found) return found;
+    }
+
+    /*
+     * WatchSoMuch loads the download panel with AJAX and sometimes leaves the
+     * magnet in a text field instead of the button's href. Search the nearest
+     * torrent panel first so a stale panel elsewhere on the page cannot win.
+     */
+    const scope = element.closest('#DownloadHolder, #TorrentDetails, .torrentDetails, .detailsBody') || document;
+    const inputs = scope.querySelectorAll('#txtMagnetLink, input[data-magnet], textarea[data-magnet]');
+    for (let i = 0; i < inputs.length; i += 1) {
+      const found = magnetValue(inputs[i].value) || magnetValue(inputs[i].getAttribute('data-magnet'));
+      if (found) return found;
+    }
+
+    const anchors = scope.querySelectorAll('a[href]');
+    for (let i = 0; i < anchors.length; i += 1) {
+      const found = magnetValue(anchors[i].getAttribute('href'));
+      if (found) return found;
+    }
+
+    return '';
+  }
+
   function magnetFromClick(event) {
-    const target = event.target instanceof Element ? event.target : null;
+    const target = eventElement(event);
     if (!target) return null;
 
     const anchor = target.closest('a[href]');
     if (anchor) {
-      const href = anchor.getAttribute('href') || '';
-      if (/^magnet:\?/i.test(href.trim())) {
-        return { magnet: href.trim(), source: 'anchor' };
-      }
+      const href = magnetValue(anchor.getAttribute('href'));
+      if (href) return { magnet: href, source: 'anchor' };
     }
 
-    const direct = target.closest('#btnDownloadDirect, #btnDownloadTorrent, .download-direct');
+    const holder = target.closest('[data-magnet], [data-magnet-link], [data-clipboard-text]');
+    if (holder) {
+      const value = findMagnetNear(holder);
+      if (value) return { magnet: value, source: 'data' };
+    }
+
+    const direct = target.closest(
+      '#btnDownloadMagnet, #btnDownloadDirect, #btnDownloadTorrent, .download-direct, .download-magnet'
+    );
     if (direct) {
-      if (cachedSettings && cachedSettings.interceptDirectDownload === false) return null;
-      const input = document.querySelector('#txtMagnetLink');
-      if (input && /^magnet:\?/i.test((input.value || '').trim())) {
-        return { magnet: input.value.trim(), source: 'direct' };
-      }
-      const button = document.querySelector('#btnDownloadMagnet');
-      if (button && /^magnet:\?/i.test((button.getAttribute('href') || '').trim())) {
-        return { magnet: button.getAttribute('href').trim(), source: 'direct' };
-      }
+      const explicitMagnet = direct.matches('#btnDownloadMagnet, .download-magnet');
+      if (!explicitMagnet && cachedSettings && cachedSettings.interceptDirectDownload === false) return null;
+      const value = findMagnetNear(direct);
+      if (value) return { magnet: value, source: 'direct' };
     }
 
     return null;
@@ -124,8 +170,11 @@
 
     event.preventDefault();
     event.stopImmediatePropagation();
-    if (busy) return;
-    handleMagnet(found.magnet);
+    if (busy || pending) return;
+    pending = true;
+    handleMagnet(found.magnet).finally(function () {
+      pending = false;
+    });
   }
 
   function onAuxClick(event) {
