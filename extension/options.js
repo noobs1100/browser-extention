@@ -80,7 +80,7 @@
       pill.classList.add('is-ready');
       return;
     }
-    if (Config.isHttpUrl(settings.serverUrl)) {
+    if (Config.serverAddresses(settings).length) {
       pill.textContent = settings.authMode === 'password' ? 'Needs login details' : 'Needs API key';
       pill.classList.add('is-warn');
       return;
@@ -218,7 +218,10 @@
   }
 
   function fillForm(settings) {
-    $('#server-url').value = settings.serverUrl || '';
+    const urls = settings.serverUrls && settings.serverUrls.length
+      ? settings.serverUrls
+      : (settings.serverUrl ? [settings.serverUrl] : []);
+    $('#server-urls').value = urls.join('\n');
     $('input[name="auth-mode"][value="' + settings.authMode + '"]').checked = true;
     $('#api-key').value = settings.apiKey || '';
     $('#username').value = settings.username || '';
@@ -240,7 +243,9 @@
   function collect() {
     const modeEl = $('input[name="auth-mode"]:checked');
     return Config.normalizeSettings({
-      serverUrl: $('#server-url').value,
+      serverUrls: $('#server-urls').value.split(/\r?\n/).map(function (value) {
+        return value.trim();
+      }).filter(Boolean),
       authMode: modeEl ? modeEl.value : 'api',
       apiKey: $('#api-key').value,
       username: $('#username').value,
@@ -258,13 +263,17 @@
   }
 
   function validate(settings) {
-    if (settings.serverUrl && !Config.isHttpUrl(settings.serverUrl)) {
-      return 'The server address must start with http:// or https:// and include a valid host.';
+    const invalid = settings.serverUrls.find(function (value) {
+      return !Config.isHttpUrl(value);
+    });
+    if (invalid) {
+      return '“' + invalid + '” is not a valid server address. Each line must start with http:// or https:// and include a host.';
     }
-    if (settings.serverUrl && settings.authMode === 'api' && !settings.apiKey) {
+    const hasServer = Config.serverAddresses(settings).length > 0;
+    if (hasServer && settings.authMode === 'api' && !settings.apiKey) {
       return 'Enter the qBittorrent API key, or switch to username and password.';
     }
-    if (settings.serverUrl && settings.authMode === 'password' && (!settings.username || !settings.password)) {
+    if (hasServer && settings.authMode === 'password' && (!settings.username || !settings.password)) {
       return 'Enter both the qBittorrent username and password.';
     }
     if (!settings.storages.length) {
@@ -305,9 +314,18 @@
       updatePathOptions();
 
       const categoryNames = (result.categories || []).map(function (item) { return item.name; });
+      const skipped = (result.tried || []).filter(function (item) {
+        return !item.ok;
+      }).map(function (item) {
+        return item.error || Config.serverLabel(item.serverUrl);
+      });
       showTestResult(
         '<strong>Connected.</strong> qBittorrent ' + escapeHtml(result.version || 'unknown') +
         ' · WebAPI ' + escapeHtml(result.apiVersion || 'unknown') + '<br>' +
+        'Address: <code>' + escapeHtml(result.serverUrl || settings.serverUrl) + '</code><br>' +
+        (skipped.length
+          ? 'Skipped: ' + escapeHtml(skipped.join('; ')) + '<br>'
+          : '') +
         'Default save path: <code>' + escapeHtml(result.defaultSavePath || 'not reported') + '</code><br>' +
         'Categories: ' + (categoryNames.length
           ? escapeHtml(categoryNames.join(', '))
@@ -473,11 +491,12 @@
 
   function openWebUI() {
     const settings = collect();
-    if (!Config.isHttpUrl(settings.serverUrl)) {
-      toast('Enter a valid WebUI address first.', 'error');
+    const addresses = Config.serverAddresses(settings);
+    if (!addresses.length) {
+      toast('Enter at least one valid WebUI address first.', 'error');
       return;
     }
-    chrome.tabs.create({ url: settings.serverUrl });
+    chrome.tabs.create({ url: addresses[0] });
   }
 
   document.addEventListener('DOMContentLoaded', function () {
@@ -485,7 +504,7 @@
       input.addEventListener('change', updateAuthFields);
     });
 
-    document.querySelectorAll('input, select').forEach(function (input) {
+    document.querySelectorAll('input, select, textarea').forEach(function (input) {
       input.addEventListener('input', markDirty);
       input.addEventListener('change', markDirty);
     });
@@ -520,8 +539,8 @@
       }
     });
 
-    $('#server-url').addEventListener('keydown', function (event) {
-      if (event.key === 'Enter') {
+    $('#server-urls').addEventListener('keydown', function (event) {
+      if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
         event.preventDefault();
         testConnection();
       }

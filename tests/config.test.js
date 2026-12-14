@@ -29,6 +29,39 @@ test('invalid storage values fall back to the defaults instead of throwing', fun
 test('server URL is trimmed and trailing slashes removed', function () {
   const settings = Config.normalizeSettings({ serverUrl: '  http://10.0.0.5:8080///  ' });
   assert.equal(settings.serverUrl, 'http://10.0.0.5:8080');
+  assert.deepEqual(settings.serverUrls, ['http://10.0.0.5:8080']);
+});
+
+test('multiple server URLs keep their order, deduplicate, and expose valid addresses', function () {
+  const settings = Config.normalizeSettings({
+    serverUrls: [
+      '  http://10.0.0.5:8080/// ',
+      'https://qbit.example.com/',
+      'http://10.0.0.5:8080',
+      '',
+      'not-a-url'
+    ]
+  });
+  assert.deepEqual(settings.serverUrls, [
+    'http://10.0.0.5:8080',
+    'https://qbit.example.com',
+    'not-a-url'
+  ]);
+  assert.equal(settings.serverUrl, 'http://10.0.0.5:8080');
+  assert.deepEqual(Config.serverAddresses(settings), [
+    'http://10.0.0.5:8080',
+    'https://qbit.example.com'
+  ]);
+  assert.equal(Config.isConfigured({
+    serverUrls: ['not-a-url', 'https://qbit.example.com'],
+    authMode: 'none'
+  }), true);
+});
+
+test('a legacy single serverUrl becomes the first serverUrls entry', function () {
+  const settings = Config.normalizeSettings({ serverUrl: 'http://10.0.0.5:8080' });
+  assert.deepEqual(settings.serverUrls, ['http://10.0.0.5:8080']);
+  assert.equal(settings.serverUrl, 'http://10.0.0.5:8080');
 });
 
 test('storage ids are unique and empty names get a fallback', function () {

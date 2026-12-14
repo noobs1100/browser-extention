@@ -53,6 +53,14 @@ test('a second content script covers other websites but not WatchSoMuch twice', 
   assert.ok(entry.exclude_matches.some(function (item) { return item.includes('watchsomuch.to'); }));
 });
 
+test('options page accepts a list of server addresses', function () {
+  const html = fs.readFileSync(path.join(EXT, 'options.html'), 'utf8');
+  const js = fs.readFileSync(path.join(EXT, 'options.js'), 'utf8');
+  assert.match(html, /id="server-urls"/);
+  assert.match(html, /One address per line/);
+  assert.match(js, /serverUrls:/);
+});
+
 test('package.json version matches the manifest version', function () {
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
   assert.equal(pkg.version, manifest.version);

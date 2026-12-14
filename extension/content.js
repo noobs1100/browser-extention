@@ -325,7 +325,7 @@
           '</div>' +
           '<div class="wsm2qb-heading">' +
             '<h2 id="wsm2qb-heading">' + (setupOnly ? 'Set up qBittorrent' : 'Add to qBittorrent') + '</h2>' +
-            '<p>' + (settings.serverUrl ? 'Sending to ' + escapeHtml(settings.serverLabel || settings.serverUrl) : 'No server configured yet') + '</p>' +
+            '<p>' + ((settings.activeServer || settings.serverUrl) ? 'Sending to ' + escapeHtml(Config.serverLabel(settings.activeServer || settings.serverUrl)) : 'No server configured yet') + '</p>' +
           '</div>' +
           '<button type="button" class="wsm2qb-icon-btn" data-action="close" aria-label="Close">×</button>' +
         '</div>' +

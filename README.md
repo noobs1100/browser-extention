@@ -22,6 +22,7 @@
   - category,
   - paused or started immediately.
 - Adds the magnet through the qBittorrent WebUI API.
+- Supports several WebUI addresses for the same server and automatically falls back when one cannot be reached.
 - Optionally watches the torrent and calls qBittorrent's **Set location** when it reaches 100%, moving it to the configured finished folder.
 - Keeps credentials and paths in extension settings, never on the WatchSoMuch page.
 
@@ -48,7 +49,7 @@ There is no build step. The `extension/` folder is the unpacked extension.
 
 1. Install **Orion Browser** by Kagi from the App Store.
 2. Tap **⋯ → Settings**, scroll to the **Extensions** group, and turn on **Chrome extensions** (Firefox extensions can stay off).
-3. Download [`dist/watchsomuch-magnet-qbittorrent-1.1.0.zip`](dist/watchsomuch-magnet-qbittorrent-1.1.0.zip) to the device (AirDrop, Files, iCloud Drive, or the GitHub file page).
+3. Download [`dist/watchsomuch-magnet-qbittorrent-1.2.0.zip`](dist/watchsomuch-magnet-qbittorrent-1.2.0.zip) to the device (AirDrop, Files, iCloud Drive, or the GitHub file page).
 4. Tap **⋯ → Extensions → +**, choose the file-based extension option, and pick the zip file.
 
 If Orion refuses the zip, unzip it first:
@@ -75,13 +76,17 @@ Open the extension's settings page (toolbar icon → **Settings**).
 
 ### 1. qBittorrent server
 
-Enter the full WebUI address, including the port, for example:
+Enter one or more full WebUI addresses, one per line, including the port:
 
 ```text
 http://192.168.1.10:8080
+http://100.64.0.5:8080
 ```
 
-- Use an address the browser can actually reach. On a phone that usually means the LAN IP of the server, or a Tailscale/VPN address.
+- Addresses are tried in order. If the first one cannot be reached, the extension automatically tries the next one. The address that worked is remembered, so later requests skip a dead LAN or VPN endpoint.
+- All addresses should point to the **same** qBittorrent server. This is a failover list, not a way to add to several servers.
+- **Test connection** tries them in order and reports which address worked; skipped addresses appear in the result.
+- Use addresses the browser can actually reach. Typical combinations are a LAN IP first and a Tailscale/VPN address second, or a local hostname and an IP.
 - If qBittorrent runs on the same machine as the browser, `http://127.0.0.1:8080` works.
 
 ### 2. Authentication
@@ -159,6 +164,12 @@ This is intentionally lightweight: it does not need a separate daemon, but it do
 - Check the firewall on the qBittorrent machine and that the device is on the same LAN/VPN.
 - If **Host header validation** is enabled in qBittorrent, add the address you use to the allowed list or disable validation.
 
+**“No configured qBittorrent address worked”**
+
+- The error lists every address that was tried. Open Settings and use **Test connection**; it reports which address worked and which were skipped.
+- Put the address that normally works first, and make sure each fallback address reaches the same qBittorrent server.
+- If a LAN address is only available at home, leave it first and add a Tailscale/VPN address second. When the LAN address stops responding, the extension tries the next one after about 10 seconds.
+
 **HTTP 401 / “rejected the API key”**
 
 - Create a fresh key under **Options → WebUI → API keys** and paste it without extra spaces.
@@ -191,7 +202,7 @@ This is intentionally lightweight: it does not need a separate daemon, but it do
 ## Security notes
 
 - The API key or username/password is stored in the browser's extension-local storage (`chrome.storage.local`), not synced to a cloud account. It is still plaintext on disk, like most browser credentials.
-- The extension requests broad host permissions so it can reach a qBittorrent server at an arbitrary LAN/VPN address. It only contacts the configured server, plus the pages it is injected into.
+- The extension requests broad host permissions so it can reach a qBittorrent server at an arbitrary LAN/VPN address. It only contacts the configured server addresses, plus the pages it is injected into.
 - The content script is present on all sites so the “other websites” option can work, but it ignores magnet links everywhere except WatchSoMuch until you enable that option.
 - Prefer an API key over a password, and prefer a VPN/Tailscale address over exposing the qBittorrent WebUI to the public internet.
 - Do not expose the WebUI publicly without HTTPS and qBittorrent's own authentication.

@@ -19,6 +19,7 @@
 
   const DEFAULT_SETTINGS = {
     serverUrl: '',
+    serverUrls: [],
     authMode: 'api',
     apiKey: '',
     username: '',
@@ -50,6 +51,30 @@
     return typeof value === 'boolean' ? value : fallback;
   }
 
+  function cleanServerUrl(value) {
+    return asString(value).trim().replace(/\/+$/, '');
+  }
+
+  /*
+   * serverUrls is the canonical list; serverUrl mirrors the first entry so
+   * settings from older versions (and anything that still reads one address)
+   * keep working.
+   */
+  function normalizeServerUrls(raw, legacy) {
+    const list = [];
+    const add = function (value) {
+      const text = cleanServerUrl(value);
+      if (text && list.indexOf(text) === -1) list.push(text);
+    };
+    if (Array.isArray(raw)) {
+      raw.forEach(add);
+    } else if (typeof raw === 'string') {
+      raw.split(/\r?\n/).forEach(add);
+    }
+    add(legacy);
+    return list;
+  }
+
   function newId() {
     return 's_' + Math.random().toString(36).slice(2, 10);
   }
@@ -61,6 +86,8 @@
     const defaultStorages = clone(DEFAULT_SETTINGS).storages;
 
     merged.serverUrl = asString(merged.serverUrl).trim().replace(/\/+$/, '');
+    merged.serverUrls = normalizeServerUrls(merged.serverUrls, merged.serverUrl);
+    merged.serverUrl = merged.serverUrls[0] || '';
     merged.apiKey = asString(merged.apiKey).trim();
     merged.username = asString(merged.username).trim();
     merged.password = asString(merged.password);
@@ -119,9 +146,15 @@
     }
   }
 
+  /* Only usable WebUI addresses, in the user's preferred order. */
+  function serverAddresses(settings) {
+    const value = normalizeSettings(settings);
+    return value.serverUrls.filter(isHttpUrl);
+  }
+
   function isConfigured(settings) {
     const value = normalizeSettings(settings);
-    if (!isHttpUrl(value.serverUrl)) return false;
+    if (!serverAddresses(value).length) return false;
     if (value.authMode === 'api') return !!value.apiKey;
     if (value.authMode === 'none') return true;
     return !!value.username;
@@ -174,6 +207,7 @@
     const value = normalizeSettings(settings);
     return {
       serverUrl: value.serverUrl,
+      serverUrls: value.serverUrls,
       serverLabel: serverLabel(value.serverUrl),
       storages: value.storages,
       defaultMovieStorage: value.defaultMovieStorage,
@@ -194,6 +228,7 @@
     normalizeSettings: normalizeSettings,
     isConfigured: isConfigured,
     isHttpUrl: isHttpUrl,
+    serverAddresses: serverAddresses,
     originPattern: originPattern,
     serverLabel: serverLabel,
     storageFor: storageFor,

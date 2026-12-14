@@ -22,6 +22,8 @@ function createHarness(options) {
   const storage = {};
   const calls = [];
   const categories = new Map();
+  const failUrls = opts.failUrls || [];
+  const denyUrls = opts.denyUrls || [];
   let messageListener = null;
   let alarmListener = null;
   let torrents = opts.torrents || [];
@@ -51,6 +53,13 @@ function createHarness(options) {
       body: fields(init && init.body)
     };
     calls.push(request);
+
+    if (failUrls.some(function (prefix) { return request.url.startsWith(prefix); })) {
+      throw new TypeError('Failed to fetch');
+    }
+    if (denyUrls.some(function (prefix) { return request.url.startsWith(prefix); })) {
+      return makeResponse(401, 'Unauthorized');
+    }
 
     const pathname = new URL(request.url).pathname;
     if (pathname === '/api/v2/auth/login') return makeResponse(200, 'Ok.');
@@ -135,6 +144,7 @@ function createHarness(options) {
     FormData: FormData,
     URL: URL,
     URLSearchParams: URLSearchParams,
+    AbortController: AbortController,
     setTimeout: setTimeout,
     clearTimeout: clearTimeout,
     Map: Map,
@@ -217,6 +227,12 @@ const SETTINGS = {
 };
 
 const MAGNET = 'magnet:?xt=urn:btih:2a0dedd467fa6b2f8718e85c0d29ac63b662aacb&dn=Clayface%20%282026%29%20%5B1080p%5D';
+const MAGNET2 = 'magnet:?xt=urn:btih:3b1efee5789a7c0a1b2c3d4e5f60718293a4b5c6&dn=Second%20Release';
+
+const MULTI_SETTINGS = Object.assign({}, SETTINGS, {
+  serverUrl: '',
+  serverUrls: ['http://192.168.1.10:8080', 'http://100.64.0.5:8080']
+});
 
 test('saves settings and adds a magnet to qBittorrent with the chosen folder', async function () {
   const harness = createHarness();
@@ -401,4 +417,125 @@ test('public settings hide credentials', async function () {
   assert.equal(response.settings.configured, true);
   assert.equal('apiKey' in response.settings, false);
   assert.equal(JSON.stringify(response.settings).includes('qbt_test_key'), false);
+});
+
+test('falls back to the next address when the first is unreachable', async function () {
+  const harness = createHarness({ failUrls: ['http://192.168.1.10:8080'] });
+  const saved = await harness.send({ type: 'settings:save', settings: MULTI_SETTINGS }, EXT_SENDER);
+  assert.equal(saved.ok, true, saved.error);
+  assert.equal(saved.settings.serverUrls.join('|'), MULTI_SETTINGS.serverUrls.join('|'));
+
+  const added = await harness.send({
+    type: 'wsm:add',
+    payload: {
+      magnet: MAGNET,
+      name: 'Clayface (2026)',
+      storageId: 'movies',
+      category: 'movies',
+      savePath: '/downloads/movies',
+      paused: false
+    }
+  }, TAB_SENDER);
+
+  assert.equal(added.ok, true, added.error);
+  assert.equal(added.result.serverUrl, 'http://100.64.0.5:8080');
+  assert.equal(harness.storage.pendingMoves[0].serverUrl, 'http://100.64.0.5:8080');
+
+  const deadAttempt = harness.calls.find(function (call) {
+    return call.url.startsWith('http://192.168.1.10:8080');
+  });
+  assert.ok(deadAttempt, 'the dead address should be tried first');
+  const add = harness.calls.find(function (call) {
+    return call.url === 'http://100.64.0.5:8080/api/v2/torrents/add';
+  });
+  assert.ok(add, 'the torrent should be added through the fallback address');
+});
+
+test('remembers the working address so later requests skip the dead one', async function () {
+  const harness = createHarness({ failUrls: ['http://192.168.1.10:8080'] });
+  await harness.send({ type: 'settings:save', settings: MULTI_SETTINGS }, EXT_SENDER);
+
+  const first = await harness.send({
+    type: 'wsm:add',
+    payload: { magnet: MAGNET, storageId: 'movies', category: 'movies', savePath: '/downloads/movies' }
+  }, TAB_SENDER);
+  assert.equal(first.ok, true, first.error);
+  assert.equal(harness.storage.activeServer.url, 'http://100.64.0.5:8080');
+
+  harness.calls.length = 0;
+  const second = await harness.send({
+    type: 'wsm:add',
+    payload: { magnet: MAGNET2, storageId: 'movies', category: 'movies', savePath: '/downloads/movies' }
+  }, TAB_SENDER);
+  assert.equal(second.ok, true, second.error);
+
+  const deadAttempt = harness.calls.find(function (call) {
+    return call.url.startsWith('http://192.168.1.10:8080');
+  });
+  assert.equal(deadAttempt, undefined);
+  assert.ok(harness.calls.some(function (call) {
+    return call.url === 'http://100.64.0.5:8080/api/v2/torrents/add';
+  }));
+});
+
+test('reports every configured address when all of them fail', async function () {
+  const harness = createHarness({
+    failUrls: ['http://192.168.1.10:8080', 'http://100.64.0.5:8080']
+  });
+  await harness.send({ type: 'settings:save', settings: MULTI_SETTINGS }, EXT_SENDER);
+
+  const response = await harness.send({
+    type: 'wsm:add',
+    payload: {
+      magnet: MAGNET,
+      storageId: 'movies',
+      category: 'movies',
+      savePath: '/downloads/movies'
+    }
+  }, TAB_SENDER);
+
+  assert.equal(response.ok, false);
+  assert.match(response.error, /No configured qBittorrent address worked/);
+  assert.match(response.error, /192\.168\.1\.10:8080: unreachable/);
+  assert.match(response.error, /100\.64\.0\.5:8080: unreachable/);
+});
+
+test('keeps the specific authentication error when every address rejects the key', async function () {
+  const harness = createHarness({
+    denyUrls: ['http://192.168.1.10:8080', 'http://100.64.0.5:8080']
+  });
+  await harness.send({ type: 'settings:save', settings: MULTI_SETTINGS }, EXT_SENDER);
+
+  const response = await harness.send({
+    type: 'wsm:add',
+    payload: {
+      magnet: MAGNET,
+      storageId: 'movies',
+      category: 'movies',
+      savePath: '/downloads/movies'
+    }
+  }, TAB_SENDER);
+
+  assert.equal(response.ok, false);
+  assert.match(response.error, /No configured qBittorrent address worked/);
+  assert.match(response.error, /qBittorrent rejected the API key/);
+});
+
+test('test connection reports which address worked and which were skipped', async function () {
+  const harness = createHarness({
+    failUrls: ['http://192.168.1.10:8080'],
+    torrents: []
+  });
+
+  const response = await harness.send({
+    type: 'qb:test',
+    settings: MULTI_SETTINGS
+  }, EXT_SENDER);
+
+  assert.equal(response.ok, true, response.error);
+  assert.equal(response.result.serverUrl, 'http://100.64.0.5:8080');
+  assert.equal(response.result.tried[0].ok, false);
+  assert.match(response.result.tried[0].error, /192\.168\.1\.10:8080: unreachable/);
+  assert.equal(response.result.tried[1].ok, true);
+  assert.equal(response.result.tried[1].serverUrl, 'http://100.64.0.5:8080');
 });

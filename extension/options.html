@@ -31,10 +31,10 @@
         </div>
 
         <label class="field">
-          <span class="label">WebUI address</span>
-          <input id="server-url" type="url" inputmode="url" autocomplete="url" spellcheck="false"
-                 placeholder="http://192.168.1.10:8080">
-          <span class="hint">Include <code>http://</code> or <code>https://</code> and the port. On a phone, use an address the phone can reach (LAN IP or VPN address).</span>
+          <span class="label">WebUI addresses</span>
+          <textarea id="server-urls" rows="3" inputmode="url" autocomplete="url" spellcheck="false"
+                    placeholder="http://192.168.1.10:8080&#10;http://100.64.0.5:8080"></textarea>
+          <span class="hint">One address per line, tried in order. Include <code>http://</code> or <code>https://</code> and the port. Add a second address (VPN, Tailscale, or hostname) and it is used automatically when the first one cannot be reached. All addresses must point to the same qBittorrent server.</span>
         </label>
 
         <div class="field">

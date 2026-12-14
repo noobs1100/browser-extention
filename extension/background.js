@@ -12,11 +12,15 @@ const Magnet = self.Magnet2QBMagnet;
 const SETTINGS_KEY = 'settings';
 const PENDING_KEY = 'pendingMoves';
 const HISTORY_KEY = 'moveHistory';
+const ACTIVE_SERVER_KEY = 'activeServer';
 const ALARM_NAME = 'wsm2qb-check-moves';
 const MAX_MOVE_ATTEMPTS = 12;
 const MISSING_TORRENT_GRACE_MS = 15 * 60 * 1000;
+const REQUEST_TIMEOUT_MS = 10000;
 
 let queue = Promise.resolve();
+let activeServerCache = null;
+let activeServerLoaded = false;
 
 /* Serialize storage read/modify/write so a burst of adds cannot clobber. */
 function serialized(task) {
@@ -84,6 +88,59 @@ async function ensureAlarm(settings) {
 }
 
 /* ------------------------------------------------------------------ */
+/* Server address failover                                             */
+/* ------------------------------------------------------------------ */
+
+function serverKey(addresses) {
+  return addresses.join('\n');
+}
+
+async function getActiveServerRecord() {
+  if (activeServerLoaded) return activeServerCache;
+  try {
+    const stored = await chrome.storage.local.get(ACTIVE_SERVER_KEY);
+    const value = stored[ACTIVE_SERVER_KEY];
+    activeServerCache = value && typeof value === 'object' && value.url ? value : null;
+  } catch (error) {
+    activeServerCache = null;
+  }
+  activeServerLoaded = true;
+  return activeServerCache;
+}
+
+async function rememberActiveServer(addresses, url) {
+  const key = serverKey(addresses);
+  if (activeServerCache && activeServerCache.key === key && activeServerCache.url === url) return;
+  activeServerCache = { key: key, url: url };
+  activeServerLoaded = true;
+  try {
+    await chrome.storage.local.set({ [ACTIVE_SERVER_KEY]: activeServerCache });
+  } catch (error) {
+    /* Remembering the working address is only an optimization. */
+  }
+}
+
+/*
+ * Try the address that worked last time first, then the rest of the list.
+ * The remembered address is ignored when the user changes the list.
+ */
+async function orderedServers(settings) {
+  const addresses = Config.serverAddresses(settings);
+  const cached = await getActiveServerRecord();
+  if (cached && cached.key === serverKey(addresses) && addresses.indexOf(cached.url) !== -1) {
+    return [cached.url].concat(addresses.filter(function (item) {
+      return item !== cached.url;
+    }));
+  }
+  return addresses;
+}
+
+async function activeServerUrl(settings) {
+  const order = await orderedServers(settings);
+  return order[0] || '';
+}
+
+/* ------------------------------------------------------------------ */
 /* qBittorrent client                                                  */
 /* ------------------------------------------------------------------ */
 
@@ -118,7 +175,7 @@ async function login(settings) {
 
   let response;
   try {
-    response = await fetch(settings.serverUrl + '/api/v2/auth/login', {
+    response = await fetchWithTimeout(settings.serverUrl + '/api/v2/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams({
@@ -129,7 +186,10 @@ async function login(settings) {
       cache: 'no-store'
     });
   } catch (error) {
-    throw new QbError(networkMessage(settings, error), 'network');
+    throw new QbError(
+      error && error.name === 'AbortError' ? timeoutMessage(settings) : networkMessage(settings, error),
+      error && error.name === 'AbortError' ? 'timeout' : 'network'
+    );
   }
 
   const body = await readError(response);
@@ -159,13 +219,33 @@ function networkMessage(settings, error) {
   );
 }
 
-async function request(settings, path, options) {
+function timeoutMessage(settings) {
+  return (
+    'Timed out connecting to ' + (settings.serverUrl || 'the qBittorrent server') +
+    ' after ' + Math.round(REQUEST_TIMEOUT_MS / 1000) + ' seconds.'
+  );
+}
+
+async function fetchWithTimeout(url, options) {
+  const controller = new AbortController();
+  const timer = setTimeout(function () {
+    controller.abort();
+  }, REQUEST_TIMEOUT_MS);
+  try {
+    return await fetch(url, Object.assign({}, options, { signal: controller.signal }));
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function requestOnce(settings, base, path, options) {
   const opts = options || {};
+  const scoped = Object.assign({}, settings, { serverUrl: base });
   const method = opts.method || 'GET';
-  const headers = Object.assign(baseHeaders(settings), opts.headers || {});
+  const headers = Object.assign(baseHeaders(scoped), opts.headers || {});
 
   const send = function () {
-    return fetch(settings.serverUrl + path, {
+    return fetchWithTimeout(base + path, {
       method: method,
       headers: headers,
       body: opts.body == null ? undefined : opts.body,
@@ -179,21 +259,27 @@ async function request(settings, path, options) {
   try {
     response = await send();
   } catch (error) {
-    throw new QbError(networkMessage(settings, error), 'network');
+    throw new QbError(
+      error && error.name === 'AbortError' ? timeoutMessage(scoped) : networkMessage(scoped, error),
+      error && error.name === 'AbortError' ? 'timeout' : 'network'
+    );
   }
 
-  if (settings.authMode === 'password' && (response.status === 401 || response.status === 403)) {
-    await login(settings);
+  if (scoped.authMode === 'password' && (response.status === 401 || response.status === 403)) {
+    await login(scoped);
     try {
       response = await send();
     } catch (error) {
-      throw new QbError(networkMessage(settings, error), 'network');
+      throw new QbError(
+        error && error.name === 'AbortError' ? timeoutMessage(scoped) : networkMessage(scoped, error),
+        error && error.name === 'AbortError' ? 'timeout' : 'network'
+      );
     }
   }
 
   if (response.status === 401) {
     throw new QbError(
-      settings.authMode === 'api'
+      scoped.authMode === 'api'
         ? 'qBittorrent rejected the API key. Create a new key under Options → WebUI → API keys, then paste it here.'
         : 'qBittorrent says you are not logged in. Check the username and password.',
       'auth',
@@ -218,6 +304,61 @@ async function request(settings, path, options) {
   }
 
   return response;
+}
+
+function failureSummary(failure) {
+  const error = failure.error || {};
+  let reason = error.message || 'failed';
+  if (error.code === 'network') reason = 'unreachable';
+  else if (error.code === 'timeout') reason = 'timed out';
+  else if (error.code === 'auth') reason = 'authentication failed';
+  else if (error.code === 'forbidden') reason = 'request blocked (403)';
+  return Config.serverLabel(failure.serverUrl) + ': ' + reason;
+}
+
+function allServersFailed(failures) {
+  const summary = failures.map(failureSummary).join('; ');
+  const last = failures[failures.length - 1];
+  const error = last && last.error;
+  const hint = error && error.code !== 'network' && error.code !== 'timeout'
+    ? ' ' + error.message
+    : '';
+  return new QbError(
+    'No configured qBittorrent address worked. ' + summary + hint,
+    error && error.code ? error.code : 'network',
+    summary
+  );
+}
+
+/*
+ * Try each configured address in order. A successful response also remembers
+ * that address so later requests skip a dead LAN/VPN endpoint. When there is
+ * only one address, its original error is returned unchanged.
+ */
+async function request(settings, path, options) {
+  const order = await orderedServers(settings);
+  if (!order.length) {
+    throw new QbError(
+      'Enter at least one full qBittorrent WebUI address, for example http://192.168.1.10:8080.',
+      'config'
+    );
+  }
+
+  const failures = [];
+  for (const base of order) {
+    try {
+      const response = await requestOnce(settings, base, path, options);
+      await rememberActiveServer(Config.serverAddresses(settings), base);
+      response.__wsmServerUrl = base;
+      response.__wsmTriedServers = failures;
+      return response;
+    } catch (error) {
+      failures.push({ serverUrl: base, error: error });
+    }
+  }
+
+  if (failures.length === 1) throw failures[0].error;
+  throw allServersFailed(failures);
 }
 
 async function requestJson(settings, path) {
@@ -267,11 +408,23 @@ async function ensureCategory(settings, name, savePath) {
 
 async function testConnection(rawSettings) {
   const settings = Config.normalizeSettings(rawSettings);
-  if (!Config.isHttpUrl(settings.serverUrl)) {
-    throw new QbError('Enter the full qBittorrent WebUI address, for example http://192.168.1.10:8080.', 'config');
+  if (!Config.serverAddresses(settings).length) {
+    throw new QbError(
+      'Enter at least one full qBittorrent WebUI address, for example http://192.168.1.10:8080.',
+      'config'
+    );
   }
 
   const versionResponse = await request(settings, '/api/v2/app/version');
+  const serverUrl = versionResponse.__wsmServerUrl || settings.serverUrl;
+  const tried = (versionResponse.__wsmTriedServers || []).map(function (failure) {
+    return {
+      serverUrl: failure.serverUrl,
+      ok: false,
+      error: failureSummary(failure)
+    };
+  });
+  tried.push({ serverUrl: serverUrl, ok: true, error: '' });
   const version = (await versionResponse.text()).trim();
 
   let apiVersion = '';
@@ -301,6 +454,8 @@ async function testConnection(rawSettings) {
     version: version || 'unknown',
     apiVersion: apiVersion || 'unknown',
     defaultSavePath: defaultSavePath,
+    serverUrl: serverUrl,
+    tried: tried,
     categories: categories
   };
 }
@@ -348,7 +503,8 @@ async function addTorrent(settings, payload) {
     name: magnet.name || payload.name || '',
     savePath: savePath,
     category: category,
-    paused: paused
+    paused: paused,
+    serverUrl: response.__wsmServerUrl || settings.serverUrl
   };
 }
 
@@ -397,11 +553,12 @@ async function checkMoves() {
       return { checked: 0, moved: 0, pending: pending.length };
     }
 
+    const addresses = Config.serverAddresses(settings);
     const mine = pending.filter(function (item) {
-      return item.serverUrl === settings.serverUrl;
+      return !item.serverUrl || addresses.indexOf(item.serverUrl) !== -1;
     });
     const others = pending.filter(function (item) {
-      return item.serverUrl !== settings.serverUrl;
+      return item.serverUrl && addresses.indexOf(item.serverUrl) === -1;
     });
 
     if (!mine.length) {
@@ -517,14 +674,15 @@ async function scheduleMove(settings, result, storageId) {
   try {
     await serialized(async function () {
       const pending = await getPending();
+      const serverUrl = result.serverUrl || settings.serverUrl;
       const filtered = pending.filter(function (item) {
-        return !(item.hash === result.hash && item.serverUrl === settings.serverUrl);
+        return !(item.hash === result.hash && item.serverUrl === serverUrl);
       });
       filtered.push({
         hash: result.hash,
         name: result.name,
         to: location,
-        serverUrl: settings.serverUrl,
+        serverUrl: serverUrl,
         addedAt: Date.now(),
         attempts: 0
       });
@@ -574,7 +732,9 @@ async function handleMessage(message, sender) {
 
     case 'wsm:public': {
       const settings = await getSettings();
-      return { settings: Config.publicSettings(settings) };
+      const pub = Config.publicSettings(settings);
+      pub.activeServer = await activeServerUrl(settings);
+      return { settings: pub };
     }
 
     case 'wsm:add': {
@@ -615,8 +775,9 @@ async function handleMessage(message, sender) {
 
     case 'wsm:openServer': {
       const settings = await getSettings();
-      if (Config.isHttpUrl(settings.serverUrl)) {
-        await chrome.tabs.create({ url: settings.serverUrl });
+      const serverUrl = await activeServerUrl(settings);
+      if (Config.isHttpUrl(serverUrl)) {
+        await chrome.tabs.create({ url: serverUrl });
       }
       return { ok: true };
     }
@@ -636,6 +797,7 @@ async function handleMessage(message, sender) {
         pending: pending,
         history: Array.isArray(stored[HISTORY_KEY]) ? stored[HISTORY_KEY].slice(0, 10) : [],
         configured: Config.isConfigured(settings),
+        activeServer: await activeServerUrl(settings),
         settings: Config.publicSettings(settings)
       };
     }

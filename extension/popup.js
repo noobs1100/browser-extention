@@ -49,16 +49,18 @@
       pill.classList.toggle('is-warn', !configured);
 
       const serverValue = document.getElementById('server-value');
-      serverValue.textContent = settings.serverUrl
-        ? Config.serverLabel(settings.serverUrl)
+      const activeServer = response.activeServer || settings.serverUrl;
+      const addresses = settings.serverUrls || (settings.serverUrl ? [settings.serverUrl] : []);
+      serverValue.textContent = activeServer
+        ? Config.serverLabel(activeServer)
         : 'Not configured';
-      serverValue.title = settings.serverUrl || '';
+      serverValue.title = addresses.length ? addresses.join('\n') : '';
 
       const openServer = document.getElementById('open-server');
-      openServer.disabled = !settings.serverUrl;
-      if (settings.serverUrl) {
+      openServer.disabled = !activeServer;
+      if (activeServer) {
         openServer.addEventListener('click', function () {
-          openTab(settings.serverUrl);
+          openTab(activeServer);
         });
       }
 
