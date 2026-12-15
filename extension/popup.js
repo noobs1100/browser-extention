@@ -100,6 +100,9 @@
       renderClients(clients);
 
       document.getElementById('setup-hint').hidden = configured;
+      document.getElementById('server-heading').hidden = !configured;
+      document.getElementById('client-list').hidden = !configured;
+      document.getElementById('open-options').textContent = configured ? 'Settings' : 'Set up qBittorrent';
       document.querySelector('.queue').hidden = !configured && !pending.length;
       const note = document.getElementById('ask-note');
       note.hidden = !configured;

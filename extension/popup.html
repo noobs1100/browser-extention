@@ -22,7 +22,10 @@
 
   <main>
     <section class="server">
-      <div class="section-head">
+      <section class="hint-box" id="setup-hint" hidden>
+        Enter your qBittorrent WebUI address and sign-in details. You can choose folders later.
+      </section>
+      <div class="section-head" id="server-heading">
         <h2>Servers</h2>
       </div>
       <ul class="client-list" id="client-list"></ul>
@@ -40,18 +43,12 @@
       <p class="empty" id="queue-empty">No torrents waiting to be moved.</p>
     </section>
 
-    <section class="hint-box" id="setup-hint" hidden>
-      <strong>Finish setting up.</strong>
-      Enter your WebUI address and sign-in details in Settings. You can choose folders later.
-
-    </section>
-
     <p class="note" id="ask-note">Click a magnet link on WatchSoMuch to choose a folder and add it.</p>
   </main>
 
   <footer class="foot">
     <button type="button" class="link" id="open-site">Open WatchSoMuch</button>
-    <span id="version">v1.4.0</span>
+    <span id="version">v1.4.1</span>
   </footer>
 
   <script src="lib/config.js"></script>

@@ -8,7 +8,7 @@ const assert = require('node:assert/strict');
     ignoreDefaultArgs: ['--disable-extensions'],
     headless: true,
     args: ['--disable-extensions-except=' + path, '--load-extension=' + path],
-    viewport: { width: 320, height: 650 },
+    viewport: null,
   });
   try {
     const worker =
@@ -35,7 +35,31 @@ const assert = require('node:assert/strict');
     async function fits() {
       assert(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), p.url());
     }
+    // A tab has a preset viewport and cannot catch toolbar auto-sizing bugs.
+    async function checkToolbar(configured) {
+      await worker.evaluate(() => chrome.action.openPopup());
+      await p.waitForFunction((ready) => {
+        const popup = chrome.extension.getViews({ type: 'popup' })[0];
+        const doc = popup?.document;
+        return doc?.getElementById('state-pill')?.textContent === (ready ? 'Configured' : 'Setup needed')
+          && popup.innerWidth >= 320 && doc.documentElement.scrollWidth <= popup.innerWidth;
+      }, configured);
+      const layout = await p.evaluate(() => {
+        const popup = chrome.extension.getViews({ type: 'popup' })[0];
+        const doc = popup.document;
+        const title = doc.querySelector('h1').getBoundingClientRect();
+        const badge = doc.querySelector('#state-pill').getBoundingClientRect();
+        const servers = doc.querySelectorAll('.client-row button').length;
+        popup.close();
+        return { separate: title.right <= badge.left || title.bottom <= badge.top, servers };
+      });
+      assert(layout.separate, 'Toolbar title and status badge overlap');
+      assert.equal(layout.servers, configured ? 2 : 0);
+      await p.waitForFunction(() => chrome.extension.getViews({ type: 'popup' }).length === 0);
+    }
     await p.goto(url + 'options.html');
+    await checkToolbar(false);
+    await p.setViewportSize({ width: 320, height: 650 });
     await field('serverUrls').waitFor();
     await fits();
     await field('serverUrls').fill('http://127.0.0.1:1');
@@ -69,6 +93,7 @@ const assert = require('node:assert/strict');
     assert.equal(await field('savePath').inputValue(), '/movies');
     await click('[data-page=queue]');
     await fits();
+    await checkToolbar(true);
     await p.goto(url + 'popup.html');
     await el('.client-row button').nth(1).waitFor();
     await fits();
