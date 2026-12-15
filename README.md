@@ -2,12 +2,18 @@
   <img src="assets/icon.svg" width="72" height="72" alt="">
 </p>
 
-<h1 align="center">Magnet to qBittorrent for WatchSoMuch</h1>
+<h1 align="center">qBittorrent & aria2-web Downloads</h1>
 
 <p align="center">
   Click a magnet link on WatchSoMuch, choose a qBittorrent client and folder, and send it.
   Finished downloads can move to a separate folder automatically.
 </p>
+
+## Direct downloads
+
+Open the extension and expand **Direct download · aria2-web**. Paste an HTTP or HTTPS file link and optionally enter a subfolder. On desktop you can also right-click a link and choose **Download with aria2-web** to review it first.
+
+Enter your [aria2-web](https://github.com/noobs1100/aria2-web) server address and a key from **API & keys**, then select **Send to aria2-web**. The extension remembers the connection locally after a successful add. Use HTTPS to protect the key. Open aria2-web to track progress. Direct downloads work independently of qBittorrent.
 
 ---
 
@@ -52,7 +58,7 @@ There is no build step. The `extension/` folder is the unpacked extension.
 
 1. Install **Orion Browser** by Kagi from the App Store.
 2. Tap **⋯ → Settings**, scroll to the **Extensions** group, and turn on **Chrome extensions** (Firefox extensions can stay off).
-3. Download [`dist/watchsomuch-magnet-qbittorrent-1.4.1.zip`](dist/watchsomuch-magnet-qbittorrent-1.4.1.zip) to the device (AirDrop, Files, iCloud Drive, or the GitHub file page).
+3. Download [`dist/watchsomuch-magnet-qbittorrent-1.5.0.zip`](dist/watchsomuch-magnet-qbittorrent-1.5.0.zip) to the device (AirDrop, Files, iCloud Drive, or the GitHub file page).
 4. Tap **⋯ → Extensions → +**, choose the file-based extension option, and pick the zip file.
 
 If Orion refuses the zip, unzip it first:
@@ -304,4 +310,4 @@ The test loads the extension in a fresh profile with a simulated WatchSoMuch pag
 
 ## License
 
-No license has been added yet. Treat the code as private until one is chosen.
+No license has been added yet.

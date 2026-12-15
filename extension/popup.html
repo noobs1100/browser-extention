@@ -13,8 +13,8 @@
         <svg viewBox="0 0 32 32" width="20" height="20"><path d="M7 7v9a9 9 0 0 0 18 0V7h-5v9a4 4 0 0 1-8 0V7z" fill="currentColor"/><path d="M7 7h5v3H7zM20 7h5v3h-5z" fill="#fb7185"/></svg>
       </div>
       <div>
-        <h1>Magnet → qBittorrent</h1>
-        <p>WatchSoMuch helper</p>
+        <h1>Downloads</h1>
+        <p>qBittorrent &amp; aria2-web</p>
       </div>
     </div>
     <span class="pill" id="state-pill">Loading</span>
@@ -26,7 +26,7 @@
         Enter your qBittorrent WebUI address and sign-in details. You can choose folders later.
       </section>
       <div class="section-head" id="server-heading">
-        <h2>Servers</h2>
+        <h2>qBittorrent</h2>
       </div>
       <ul class="client-list" id="client-list"></ul>
       <div class="server-actions">
@@ -44,14 +44,31 @@
     </section>
 
     <p class="note" id="ask-note">Click a magnet link on WatchSoMuch to choose a folder and add it.</p>
+    <details id="direct">
+      <summary>Direct download · aria2-web</summary>
+      <form id="download">
+        <label>File link<input required type="url" id="file-url" placeholder="https://example.org/file.zip"></label>
+        <label>Subfolder (optional)<input id="folder" placeholder="Server default"></label>
+        <details id="connection">
+          <summary>aria2-web connection</summary>
+          <label>Server address<input required type="url" id="address" placeholder="https://downloads.example.org"></label>
+          <label>API key<input required type="password" autocomplete="off" id="key"></label>
+          <small>Create a key in aria2-web under API &amp; keys. It’s saved on this device after sending.</small>
+          <button class="btn" type="button" id="forget">Forget connection</button>
+        </details>
+        <button class="btn btn-primary" type="submit">Send to aria2-web</button>
+        <output role="status"></output>
+      </form>
+    </details>
   </main>
 
   <footer class="foot">
     <button type="button" class="link" id="open-site">Open WatchSoMuch</button>
-    <span id="version">v1.4.1</span>
+    <span id="version">v1.5.0</span>
   </footer>
 
   <script src="lib/config.js"></script>
+  <script src="direct.js"></script>
   <script src="popup.js"></script>
 </body>
 </html>

@@ -97,6 +97,27 @@ const assert = require('node:assert/strict');
     await p.goto(url + 'popup.html');
     await el('.client-row button').nth(1).waitFor();
     await fits();
+    let direct;
+    await p.route('https://downloads.example.org/api', route => {
+      direct = route.request().postDataJSON();
+      assert.equal(route.request().headers().authorization, 'Bearer test-key');
+      return route.fulfill({ json: '0123456789abcdef' });
+    });
+    await click('#direct > summary');
+    await el('#file-url').fill('https://example.org/test.zip');
+    await el('#address').fill('https://downloads.example.org');
+    await el('#key').fill('test-key');
+    await el('#folder').fill('Archives');
+    await click('#download [type=submit]');
+    await p.getByText('Added to aria2-web.').waitFor();
+    assert.deepEqual(direct, { action: 'add', url: 'https://example.org/test.zip', folder: 'Archives' });
+    await fits();
+    await p.reload();
+    await click('#direct > summary');
+    await click('#connection > summary');
+    assert.equal(await el('#key').inputValue(), 'test-key');
+    await click('#forget');
+    await p.getByText('Connection removed.').waitFor();
     console.log('settings, validation, server switching, save/reload, popup passed');
     await context.route('https://watchsomuch.to/**', (route) =>
       route.fulfill({

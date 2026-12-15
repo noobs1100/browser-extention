@@ -982,3 +982,18 @@ chrome.storage.onChanged.addListener(function (changes, area) {
     ensureAlarm(Config.normalizeSettings(changes[SETTINGS_KEY].newValue)).catch(function () {});
   }
 });
+
+if (chrome.contextMenus && chrome.storage.session) {
+  chrome.runtime.onInstalled.addListener(() => {
+    chrome.contextMenus.create({
+      id: 'direct', title: 'Download with aria2-web', contexts: ['link'],
+      targetUrlPatterns: ['http://*/*', 'https://*/*']
+    });
+  });
+  chrome.contextMenus.onClicked.addListener(async info => {
+    if (info.menuItemId !== 'direct') return;
+    const id = 'direct-' + crypto.randomUUID();
+    await chrome.storage.session.set({ [id]: info.linkUrl });
+    await chrome.tabs.create({ url: chrome.runtime.getURL('popup.html#' + id) });
+  });
+}

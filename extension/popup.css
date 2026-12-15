@@ -395,3 +395,23 @@ h2 {
 }
 
 [hidden] { display: none !important; }
+
+#direct { border-top: 1px solid var(--line); padding-top: 12px; }
+#direct summary { cursor: pointer; font-weight: 600; padding: 6px 0; }
+#download { display: grid; gap: 10px; margin-top: 8px; }
+#download label { display: block; margin-bottom: 4px; }
+#download input {
+  display: block;
+  width: 100%;
+  margin-top: 4px;
+  padding: 10px;
+  font-size: 16px;
+  color: var(--fg);
+  background: var(--soft);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+#download small { display: block; margin: 8px 0; }
+#download output:empty { display: none; }
+html.direct-tab { width: min(100%, 420px); margin: auto; }
+.direct-tab .server, .direct-tab .queue, .direct-tab .note, .direct-tab .pill, .direct-tab footer { display: none; }

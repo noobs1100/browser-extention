@@ -1,12 +1,13 @@
 {
   "manifest_version": 3,
-  "name": "Magnet to qBittorrent for WatchSoMuch",
-  "short_name": "WSM → qBittorrent",
-  "version": "1.4.1",
-  "description": "Click a magnet on WatchSoMuch, choose a qBittorrent client and folder, and send it. Finished downloads can be moved automatically.",
+  "name": "qBittorrent & aria2-web Downloads",
+  "short_name": "Downloads",
+  "version": "1.5.0",
+  "description": "Send magnets to qBittorrent and direct HTTP or HTTPS file links to aria2-web.",
   "permissions": [
     "storage",
-    "alarms"
+    "alarms",
+    "contextMenus"
   ],
   "host_permissions": [
     "http://*/*",
@@ -16,7 +17,7 @@
     "service_worker": "background.js"
   },
   "action": {
-    "default_title": "Magnet to qBittorrent",
+    "default_title": "Downloads",
     "default_popup": "popup.html",
     "default_icon": {
       "16": "icons/icon16.png",
