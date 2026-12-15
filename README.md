@@ -5,7 +5,7 @@
 <h1 align="center">Magnet to qBittorrent for WatchSoMuch</h1>
 
 <p align="center">
-  Click a magnet link on WatchSoMuch, choose a folder, and send it to qBittorrent.
+  Click a magnet link on WatchSoMuch, choose a qBittorrent client and folder, and send it.
   Finished downloads can move to a separate folder automatically.
 </p>
 
@@ -15,15 +15,18 @@
 
 - Intercepts clicks on every magnet link on WatchSoMuch, including links added later by the AJAX download panel, as well as the **Direct download** / **Torrent** buttons (optional).
 - Optionally does the same for magnet links on any other website.
+- Supports **multiple qBittorrent servers** in one browser profile. When more than one client is configured, clicking a magnet first asks which client to use.
 - Opens a small dialog before adding, showing the release name and asking for:
+  - the qBittorrent client,
   - movie or TV show (detected from the page, but changeable),
   - storage location,
   - save folder on the qBittorrent server,
   - category,
   - paused or started immediately.
 - Adds the magnet through the qBittorrent WebUI API.
-- Supports several WebUI addresses for the same server and automatically falls back when one cannot be reached.
-- Optionally watches the torrent and calls qBittorrent's **Set location** when it reaches 100%, moving it to the configured finished folder.
+- Supports several WebUI addresses per client and automatically falls back when one cannot be reached.
+- Lets each client map a **category or tag** to its own download and finished folders, so anime, 4K, or a specific category can download somewhere else.
+- Optionally watches each torrent and calls qBittorrent's **Set location** when it reaches 100%, moving it to that client's finished folder.
 - Keeps credentials and paths in extension settings, never on the WatchSoMuch page.
 
 ## Requirements
@@ -33,7 +36,7 @@
 - Chrome, Edge, Brave, Vivaldi, or another Chromium browser on desktop.
 - On iPhone/iPad: **Orion Browser by Kagi**, which can install WebExtensions. Safari cannot install arbitrary extensions.
 
-> The extension talks directly to your qBittorrent server. It does not use a cloud service and sends no telemetry.
+> The extension talks directly to your qBittorrent servers. It does not use a cloud service and sends no telemetry.
 
 ## Install on desktop (Chrome / Edge / Brave)
 
@@ -49,7 +52,7 @@ There is no build step. The `extension/` folder is the unpacked extension.
 
 1. Install **Orion Browser** by Kagi from the App Store.
 2. Tap **⋯ → Settings**, scroll to the **Extensions** group, and turn on **Chrome extensions** (Firefox extensions can stay off).
-3. Download [`dist/watchsomuch-magnet-qbittorrent-1.2.0.zip`](dist/watchsomuch-magnet-qbittorrent-1.2.0.zip) to the device (AirDrop, Files, iCloud Drive, or the GitHub file page).
+3. Download [`dist/watchsomuch-magnet-qbittorrent-1.3.0.zip`](dist/watchsomuch-magnet-qbittorrent-1.3.0.zip) to the device (AirDrop, Files, iCloud Drive, or the GitHub file page).
 4. Tap **⋯ → Extensions → +**, choose the file-based extension option, and pick the zip file.
 
 If Orion refuses the zip, unzip it first:
@@ -74,22 +77,32 @@ The zip is written to `dist/`. Its contents are the files inside `extension/`, w
 
 Open the extension's settings page (toolbar icon → **Settings**).
 
-### 1. qBittorrent server
+### 1. qBittorrent clients
 
-Enter one or more full WebUI addresses, one per line, including the port:
+The **qBittorrent clients** section lists every server the extension can send torrents to. Click **+ Add qBittorrent client** to add another one. Each client has its own name, connection, storage locations, defaults, moving setting and tags.
+
+Existing settings from older versions are migrated automatically into a single qBittorrent client.
+
+#### Name
+
+A label shown in the client picker, the success screen and the finished-download queue. Use something recognisable, for example `Home server`, `Seedbox`, or `Laptop qBittorrent`.
+
+#### WebUI addresses
+
+Enter one or more full WebUI addresses for **this** client, one per line, including the port:
 
 ```text
 http://192.168.1.10:8080
 http://100.64.0.5:8080
 ```
 
-- Addresses are tried in order. If the first one cannot be reached, the extension automatically tries the next one. The address that worked is remembered, so later requests skip a dead LAN or VPN endpoint.
-- All addresses should point to the **same** qBittorrent server. This is a failover list, not a way to add to several servers.
-- **Test connection** tries them in order and reports which address worked; skipped addresses appear in the result.
+- Addresses are tried in order. If the first one cannot be reached, the extension automatically tries the next one. The address that worked is remembered for that client, so later requests skip a dead LAN or VPN endpoint.
+- All addresses inside one client should point to the **same** qBittorrent server. This is a failover list. To use several servers, add several clients instead.
+- **Test connection** tries the addresses in order and reports which one worked; skipped addresses appear in the result.
 - Use addresses the browser can actually reach. Typical combinations are a LAN IP first and a Tailscale/VPN address second, or a local hostname and an IP.
 - If qBittorrent runs on the same machine as the browser, `http://127.0.0.1:8080` works.
 
-### 2. Authentication
+#### Authentication
 
 **API key (recommended)**
 
@@ -103,11 +116,11 @@ Works with older versions. Some browsers restrict qBittorrent's session cookie f
 
 Only use this when qBittorrent is already configured to bypass authentication for your device.
 
-Click **Test connection**. A successful test shows the qBittorrent version, WebAPI version, default save path, and categories.
+Click **Test connection** to check the client. A successful test shows the qBittorrent version, WebAPI version, default save path, and categories for that specific client.
 
-### 3. Storage locations
+#### Storage locations
 
-Add one or more locations. Each location has:
+Each client has its own locations. Each location has:
 
 | Field | Meaning |
 | --- | --- |
@@ -123,34 +136,56 @@ Example locations:
 
 Paths are on the **server**, not the browser device. qBittorrent must be able to create and write those folders. Moving across filesystems makes qBittorrent copy the data, which can be slow.
 
-### 4. Defaults and behaviour
+#### Category and tag folders
 
-- Pick the default movie and TV storage locations.
-- **Ask before adding** is on by default, which is the folder-selection dialog. Turn it off to add with the defaults immediately.
+Storage locations are the normal way to choose a folder, but sometimes a category or tag needs its own folder. Each client can have any number of folder rules:
+
+| Field | Meaning |
+| --- | --- |
+| **Match** | `Category` or `Tag`. |
+| **Name** | The category or tag value to match, for example `anime`, `4k`, or `tv`. |
+| **Save files to** | Download folder used when the rule matches. Leave blank to keep the storage location's folder. |
+| **Move finished to** | Finished folder used when the rule matches. Leave blank to keep the storage location's finished folder. |
+
+- In the add dialog, changing the **Category** or **Tags** field applies a matching rule immediately. A matching category wins over a matching tag.
+- For example: category `anime` → save `/downloads/anime`, move `/media/Anime`; tag `4k` → save `/downloads/4k`, move `/media/4K`.
+- Tags can be edited per torrent in the add dialog. The client's **Tags** value is only the starting value.
+- Rules only change the folders; qBittorrent's category is still the value typed in the dialog (and is created if missing).
+
+#### Defaults and per-client behaviour
+
+- Pick the default movie and TV storage locations for the client.
+- **Move finished downloads** enables the one-minute completion check for that client.
+- **Tags** are applied to every torrent added through that client, default `watchsomuch`.
+
+### 2. Global behaviour
+
+- **Ask before adding** is on by default. When more than one client is configured, the client picker always appears first. With **Ask before adding** on, the folder dialog follows. Turn it off to add immediately with the chosen client's defaults after the client picker.
 - **Also catch “Direct download”** uses the magnet link when you click Direct Download or Torrent.
 - **Also catch magnet links on other websites** extends the same dialog to magnet links outside WatchSoMuch. It is off by default; turn it on if you want one extension for every magnet link.
 - **Add paused** sets the default state in the dialog.
-- **Move finished downloads** enables the one-minute completion check. It requires the browser to stay open.
-- **Tags** are applied to every torrent, default `watchsomuch`.
 
 ## Using it
 
 1. Open a movie or TV episode on WatchSoMuch and load its download panel.
 2. Click **Download Magnet** — or any other magnet link on the page. The extension also understands the download panel loaded through AJAX.
-3. In the dialog, confirm the type, storage location, save folder, category, and paused state.
-4. Click **Add torrent**.
-5. After the success screen, use **Open qBittorrent** to inspect it.
+3. If you configured more than one qBittorrent client, choose one in the first step.
+4. In the dialog, confirm the type, storage location, save folder, category, tags, and paused state. A matching category or tag folder rule fills the folders automatically.
+5. Click **Add torrent**.
+6. After the success screen, use **Open qBittorrent** to inspect the selected server.
 
-With **Also catch magnet links on other websites** enabled, steps 1–5 work the same on any site with ordinary magnet links.
+The last client you used is remembered, so it is preselected on the next add. With **Ask before adding** off, the picker still appears when more than one client is configured, then the torrent is added immediately with that client's defaults.
+
+With **Also catch magnet links on other websites** enabled, steps 1–6 work the same on any site with ordinary magnet links.
 
 The dialog also appears when the extension is not configured yet, with a shortcut to settings.
 
 ## How the finished-download mover works
 
-- On add, if the selected location has a **Move finished to** path and the feature is enabled, the extension records the torrent's infohash in `chrome.storage.local`.
+- On add, if a **Move finished to** path is available (from the storage location or a matching category/tag rule) and moving is enabled for that client, the extension records the torrent's infohash, client and target folder in `chrome.storage.local`.
 - An alarm wakes the service worker about once a minute while the browser is open.
-- It asks qBittorrent for those torrents. Once one is complete (`amount_left` is 0), it calls `POST /api/v2/torrents/setLocation`.
-- Successful moves appear under **Settings → Finished-download queue → Recent moves**.
+- It asks each client for its own pending torrents. Once one is complete (`amount_left` is 0), it calls `POST /api/v2/torrents/setLocation` on that client.
+- Successful moves appear under **Settings → Finished-download queue → Recent moves**, with the client name.
 - If a move fails (bad path, permissions, torrent removed), it is retried a few times, then recorded as failed.
 
 This is intentionally lightweight: it does not need a separate daemon, but it does depend on the browser being open. For a server-side always-on setup, Sonarr/Radarr or qBittorrent's own category paths are a better fit.
@@ -159,20 +194,21 @@ This is intentionally lightweight: it does not need a separate daemon, but it do
 
 **“Could not reach …”**
 
-- Check the WebUI port and that **WebUI → Web User Interface** is enabled.
+- Check the WebUI port and that **WebUI → Web User Interface** is enabled for the client you picked.
 - Bind the WebUI to `0.0.0.0` (or the LAN interface), not only `127.0.0.1`, if the browser is on another device.
 - Check the firewall on the qBittorrent machine and that the device is on the same LAN/VPN.
 - If **Host header validation** is enabled in qBittorrent, add the address you use to the allowed list or disable validation.
 
-**“No configured qBittorrent address worked”**
+**“No configured address worked for …”**
 
-- The error lists every address that was tried. Open Settings and use **Test connection**; it reports which address worked and which were skipped.
+- The error names the client and lists every address that was tried. Open Settings and use that client's **Test connection**; it reports which address worked and which were skipped.
 - Put the address that normally works first, and make sure each fallback address reaches the same qBittorrent server.
 - If a LAN address is only available at home, leave it first and add a Tailscale/VPN address second. When the LAN address stops responding, the extension tries the next one after about 10 seconds.
+- If two clients are easy to confuse, rename them in Settings.
 
 **HTTP 401 / “rejected the API key”**
 
-- Create a fresh key under **Options → WebUI → API keys** and paste it without extra spaces.
+- Create a fresh key under **Options → WebUI → API keys** for that client and paste it without extra spaces.
 - Older qBittorrent versions do not support API keys; switch to username and password or no authentication.
 
 **HTTP 403 / login succeeds but the next request fails**
@@ -188,10 +224,15 @@ This is intentionally lightweight: it does not need a separate daemon, but it do
 
 **Auto-move never happens**
 
-- Confirm **Move finished downloads** is on and the location has a **Move finished to** path.
+- Confirm **Move finished downloads** is on for that client and the storage location or matching category/tag rule has a **Move finished to** path.
 - Keep the browser open long enough for the alarm to run.
-- Check **Settings → Finished-download queue**: pending items show the target path, failures show a tooltip.
+- Check **Settings → Finished-download queue**: pending items show the client and target path, failures show a tooltip.
 - The path must exist on the qBittorrent server and be writable.
+
+**The client picker does not appear**
+
+- It only appears when more than one client is configured. With one client, the folder dialog opens directly (or the torrent is added immediately if **Ask before adding** is off).
+- Open Settings and check the **Ready** pill. A client needs an address plus either an API key, both username and password, or **No authentication**.
 
 **The dialog does not appear on WatchSoMuch**
 
@@ -201,9 +242,10 @@ This is intentionally lightweight: it does not need a separate daemon, but it do
 
 ## Security notes
 
-- The API key or username/password is stored in the browser's extension-local storage (`chrome.storage.local`), not synced to a cloud account. It is still plaintext on disk, like most browser credentials.
-- The extension requests broad host permissions so it can reach a qBittorrent server at an arbitrary LAN/VPN address. It only contacts the configured server addresses, plus the pages it is injected into.
+- API keys and usernames/passwords are stored in the browser's extension-local storage (`chrome.storage.local`), not synced to a cloud account. They are still plaintext on disk, like most browser credentials.
+- The extension requests broad host permissions so it can reach qBittorrent servers at arbitrary LAN/VPN addresses. It only contacts the configured server addresses, plus the pages it is injected into.
 - The content script is present on all sites so the “other websites” option can work, but it ignores magnet links everywhere except WatchSoMuch until you enable that option.
+- The content script never receives credentials. Client names, addresses, storage folders and defaults are exposed to it so it can render the picker and the dialog.
 - Prefer an API key over a password, and prefer a VPN/Tailscale address over exposing the qBittorrent WebUI to the public internet.
 - Do not expose the WebUI publicly without HTTPS and qBittorrent's own authentication.
 
@@ -212,12 +254,12 @@ This is intentionally lightweight: it does not need a separate daemon, but it do
 ```text
 extension/
   manifest.json      MV3 manifest
-  background.js      qBittorrent client, add flow, finished-mover alarm
-  content.js         magnet interception + add dialog
+  background.js      qBittorrent clients, add flow, finished-mover alarm
+  content.js         magnet interception + client picker + add dialog
   content.css        dialog styles (scoped under #wsm2qb-root)
   options.html/js/css
   popup.html/js/css
-  lib/config.js      shared settings schema/defaults
+  lib/config.js      shared settings schema/defaults and client helpers
   lib/magnet.js      magnet parsing + infohash normalization
   icons/             generated PNG icons
 scripts/
@@ -230,7 +272,7 @@ dist/                packaged zips
 ## Development
 
 ```bash
-npm test          # unit tests (config + magnet + manifest checks)
+npm test          # unit tests (config + background + magnet + manifest checks)
 npm run icons     # regenerate extension/icons/*.png
 npm run package   # build dist/watchsomuch-magnet-qbittorrent-<version>.zip
 ```
@@ -240,6 +282,7 @@ No dependencies are required beyond Node.js and Python 3.
 ## Known limitations
 
 - WatchSoMuch only by default. Enable **Also catch magnet links on other websites** in the options to intercept them everywhere; the WatchSoMuch-specific Direct Download / Torrent buttons remain limited to WatchSoMuch.
+- Only qBittorrent is supported. Transmission, Deluge and other clients are not.
 - It adds whole torrents; it does not pick individual files inside a torrent.
 - TV/movie detection is heuristic, based on the URL, heading, and magnet name.
 - Moving finished files depends on the browser staying open and on qBittorrent's `setLocation` API.

@@ -1,6 +1,10 @@
 /*
- * Service worker: qBittorrent WebUI client, torrent adding and the
+ * Service worker: qBittorrent WebUI clients, torrent adding and the
  * "move when finished" watcher.
+ *
+ * Settings hold a list of qBittorrent clients. Every add, category lookup and
+ * finished-download move is scoped to one client, so several qBittorrent
+ * servers can be used from the same browser profile.
  */
 'use strict';
 
@@ -12,15 +16,14 @@ const Magnet = self.Magnet2QBMagnet;
 const SETTINGS_KEY = 'settings';
 const PENDING_KEY = 'pendingMoves';
 const HISTORY_KEY = 'moveHistory';
-const ACTIVE_SERVER_KEY = 'activeServer';
+const ACTIVE_SERVER_KEY = 'activeServers';
 const ALARM_NAME = 'wsm2qb-check-moves';
 const MAX_MOVE_ATTEMPTS = 12;
 const MISSING_TORRENT_GRACE_MS = 15 * 60 * 1000;
 const REQUEST_TIMEOUT_MS = 10000;
 
 let queue = Promise.resolve();
-let activeServerCache = null;
-let activeServerLoaded = false;
+let activeServersCache = null;
 
 /* Serialize storage read/modify/write so a burst of adds cannot clobber. */
 function serialized(task) {
@@ -39,6 +42,16 @@ async function saveSettings(raw) {
   await chrome.storage.local.set({ [SETTINGS_KEY]: settings });
   await ensureAlarm(settings);
   return settings;
+}
+
+async function rememberLastClient(clientId) {
+  if (!clientId) return;
+  await serialized(async function () {
+    const settings = await getSettings();
+    if (settings.lastClientId === clientId) return;
+    settings.lastClientId = clientId;
+    await saveSettings(settings);
+  });
 }
 
 async function getPending() {
@@ -74,7 +87,10 @@ async function updateBadge(items) {
 
 async function ensureAlarm(settings) {
   try {
-    if (settings && !settings.autoMoveCompleted) {
+    const autoMove = settings && settings.clients
+      ? settings.clients.some(function (client) { return client.autoMoveCompleted; })
+      : !!(settings && settings.autoMoveCompleted);
+    if (!autoMove) {
       await chrome.alarms.clear(ALARM_NAME);
       return;
     }
@@ -88,33 +104,52 @@ async function ensureAlarm(settings) {
 }
 
 /* ------------------------------------------------------------------ */
-/* Server address failover                                             */
+/* Client lookup and server address failover                          */
 /* ------------------------------------------------------------------ */
 
-function serverKey(addresses) {
-  return addresses.join('\n');
+/*
+ * The requested client, then the last used one, then the first configured
+ * client. Falls back to the first client so callers can report a useful
+ * "not configured" error instead of throwing about an unknown id.
+ */
+function findClient(settings, id) {
+  const clients = settings.clients;
+  if (id) {
+    const requested = clients.find(function (client) { return client.id === id; });
+    if (requested) return requested;
+  }
+  const last = clients.find(function (client) { return client.id === settings.lastClientId; });
+  if (last && Config.isClientConfigured(last)) return last;
+  return clients.find(Config.isClientConfigured) || clients[0] || null;
 }
 
-async function getActiveServerRecord() {
-  if (activeServerLoaded) return activeServerCache;
+function serverKey(client) {
+  return client.id + '\n' + client.serverUrls.join('\n');
+}
+
+async function getActiveServers() {
+  if (activeServersCache) return activeServersCache;
   try {
     const stored = await chrome.storage.local.get(ACTIVE_SERVER_KEY);
     const value = stored[ACTIVE_SERVER_KEY];
-    activeServerCache = value && typeof value === 'object' && value.url ? value : null;
+    /* Older versions stored a single {key, url} record; ignore that shape. */
+    activeServersCache = value && typeof value === 'object' && !Array.isArray(value) && !value.url
+      ? value
+      : {};
   } catch (error) {
-    activeServerCache = null;
+    activeServersCache = {};
   }
-  activeServerLoaded = true;
-  return activeServerCache;
+  return activeServersCache;
 }
 
-async function rememberActiveServer(addresses, url) {
-  const key = serverKey(addresses);
-  if (activeServerCache && activeServerCache.key === key && activeServerCache.url === url) return;
-  activeServerCache = { key: key, url: url };
-  activeServerLoaded = true;
+async function rememberActiveServer(client, url) {
+  const map = await getActiveServers();
+  const key = serverKey(client);
+  const current = map[client.id];
+  if (current && current.key === key && current.url === url) return;
+  map[client.id] = { key: key, url: url };
   try {
-    await chrome.storage.local.set({ [ACTIVE_SERVER_KEY]: activeServerCache });
+    await chrome.storage.local.set({ [ACTIVE_SERVER_KEY]: map });
   } catch (error) {
     /* Remembering the working address is only an optimization. */
   }
@@ -124,10 +159,11 @@ async function rememberActiveServer(addresses, url) {
  * Try the address that worked last time first, then the rest of the list.
  * The remembered address is ignored when the user changes the list.
  */
-async function orderedServers(settings) {
-  const addresses = Config.serverAddresses(settings);
-  const cached = await getActiveServerRecord();
-  if (cached && cached.key === serverKey(addresses) && addresses.indexOf(cached.url) !== -1) {
+async function orderedServers(client) {
+  const addresses = Config.clientAddresses(client);
+  const map = await getActiveServers();
+  const cached = map[client.id];
+  if (cached && cached.key === serverKey(client) && addresses.indexOf(cached.url) !== -1) {
     return [cached.url].concat(addresses.filter(function (item) {
       return item !== cached.url;
     }));
@@ -135,8 +171,9 @@ async function orderedServers(settings) {
   return addresses;
 }
 
-async function activeServerUrl(settings) {
-  const order = await orderedServers(settings);
+async function activeServerUrl(client) {
+  if (!client) return '';
+  const order = await orderedServers(client);
   return order[0] || '';
 }
 
@@ -153,10 +190,10 @@ class QbError extends Error {
   }
 }
 
-function baseHeaders(settings) {
+function baseHeaders(client) {
   const headers = { Accept: 'application/json, text/plain, */*' };
-  if (settings.authMode === 'api') {
-    headers.Authorization = 'Bearer ' + settings.apiKey;
+  if (client.authMode === 'api') {
+    headers.Authorization = 'Bearer ' + client.apiKey;
   }
   return headers;
 }
@@ -170,24 +207,24 @@ async function readError(response) {
   }
 }
 
-async function login(settings) {
-  if (settings.authMode !== 'password') return;
+async function login(client) {
+  if (client.authMode !== 'password') return;
 
   let response;
   try {
-    response = await fetchWithTimeout(settings.serverUrl + '/api/v2/auth/login', {
+    response = await fetchWithTimeout(client.serverUrl + '/api/v2/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams({
-        username: settings.username,
-        password: settings.password
+        username: client.username,
+        password: client.password
       }).toString(),
       credentials: 'include',
       cache: 'no-store'
     });
   } catch (error) {
     throw new QbError(
-      error && error.name === 'AbortError' ? timeoutMessage(settings) : networkMessage(settings, error),
+      error && error.name === 'AbortError' ? timeoutMessage(client) : networkMessage(client, error),
       error && error.name === 'AbortError' ? 'timeout' : 'network'
     );
   }
@@ -210,18 +247,18 @@ async function login(settings) {
   }
 }
 
-function networkMessage(settings, error) {
+function networkMessage(client, error) {
   return (
-    'Could not reach ' + (settings.serverUrl || 'the qBittorrent server') +
+    'Could not reach ' + (client.serverUrl || 'the qBittorrent server') +
     '. Check the WebUI address and port, make sure qBittorrent is running, and ' +
     'that this device can reach it (LAN or VPN).' +
     (error && error.message ? ' (' + error.message + ')' : '')
   );
 }
 
-function timeoutMessage(settings) {
+function timeoutMessage(client) {
   return (
-    'Timed out connecting to ' + (settings.serverUrl || 'the qBittorrent server') +
+    'Timed out connecting to ' + (client.serverUrl || 'the qBittorrent server') +
     ' after ' + Math.round(REQUEST_TIMEOUT_MS / 1000) + ' seconds.'
   );
 }
@@ -238,9 +275,9 @@ async function fetchWithTimeout(url, options) {
   }
 }
 
-async function requestOnce(settings, base, path, options) {
+async function requestOnce(client, base, path, options) {
   const opts = options || {};
-  const scoped = Object.assign({}, settings, { serverUrl: base });
+  const scoped = Object.assign({}, client, { serverUrl: base });
   const method = opts.method || 'GET';
   const headers = Object.assign(baseHeaders(scoped), opts.headers || {});
 
@@ -316,7 +353,7 @@ function failureSummary(failure) {
   return Config.serverLabel(failure.serverUrl) + ': ' + reason;
 }
 
-function allServersFailed(failures) {
+function allServersFailed(client, failures) {
   const summary = failures.map(failureSummary).join('; ');
   const last = failures[failures.length - 1];
   const error = last && last.error;
@@ -324,7 +361,7 @@ function allServersFailed(failures) {
     ? ' ' + error.message
     : '';
   return new QbError(
-    'No configured qBittorrent address worked. ' + summary + hint,
+    'No configured address worked for ' + (client.name || 'qBittorrent') + '. ' + summary + hint,
     error && error.code ? error.code : 'network',
     summary
   );
@@ -335,8 +372,8 @@ function allServersFailed(failures) {
  * that address so later requests skip a dead LAN/VPN endpoint. When there is
  * only one address, its original error is returned unchanged.
  */
-async function request(settings, path, options) {
-  const order = await orderedServers(settings);
+async function request(client, path, options) {
+  const order = await orderedServers(client);
   if (!order.length) {
     throw new QbError(
       'Enter at least one full qBittorrent WebUI address, for example http://192.168.1.10:8080.',
@@ -347,8 +384,8 @@ async function request(settings, path, options) {
   const failures = [];
   for (const base of order) {
     try {
-      const response = await requestOnce(settings, base, path, options);
-      await rememberActiveServer(Config.serverAddresses(settings), base);
+      const response = await requestOnce(client, base, path, options);
+      await rememberActiveServer(client, base);
       response.__wsmServerUrl = base;
       response.__wsmTriedServers = failures;
       return response;
@@ -358,11 +395,11 @@ async function request(settings, path, options) {
   }
 
   if (failures.length === 1) throw failures[0].error;
-  throw allServersFailed(failures);
+  throw allServersFailed(client, failures);
 }
 
-async function requestJson(settings, path) {
-  const response = await request(settings, path);
+async function requestJson(client, path) {
+  const response = await request(client, path);
   const text = await response.text();
   if (!text.trim()) return null;
   try {
@@ -372,8 +409,8 @@ async function requestJson(settings, path) {
   }
 }
 
-async function getCategories(settings) {
-  const data = await requestJson(settings, '/api/v2/torrents/categories');
+async function getCategories(client) {
+  const data = await requestJson(client, '/api/v2/torrents/categories');
   if (!data || typeof data !== 'object') return [];
   return Object.keys(data).map(function (name) {
     const value = data[name] || {};
@@ -387,15 +424,15 @@ async function getCategories(settings) {
   });
 }
 
-async function ensureCategory(settings, name, savePath) {
+async function ensureCategory(client, name, savePath) {
   if (!name) return;
-  const categories = await getCategories(settings);
+  const categories = await getCategories(client);
   if (categories.some(function (item) { return item.name === name; })) return;
 
   const form = new FormData();
   form.append('category', name);
   if (savePath) form.append('savePath', savePath);
-  const response = await request(settings, '/api/v2/torrents/createCategory', {
+  const response = await request(client, '/api/v2/torrents/createCategory', {
     method: 'POST',
     body: form
   });
@@ -406,17 +443,16 @@ async function ensureCategory(settings, name, savePath) {
   }
 }
 
-async function testConnection(rawSettings) {
-  const settings = Config.normalizeSettings(rawSettings);
-  if (!Config.serverAddresses(settings).length) {
+async function testConnection(client) {
+  if (!Config.clientAddresses(client).length) {
     throw new QbError(
       'Enter at least one full qBittorrent WebUI address, for example http://192.168.1.10:8080.',
       'config'
     );
   }
 
-  const versionResponse = await request(settings, '/api/v2/app/version');
-  const serverUrl = versionResponse.__wsmServerUrl || settings.serverUrl;
+  const versionResponse = await request(client, '/api/v2/app/version');
+  const serverUrl = versionResponse.__wsmServerUrl || client.serverUrl;
   const tried = (versionResponse.__wsmTriedServers || []).map(function (failure) {
     return {
       serverUrl: failure.serverUrl,
@@ -429,7 +465,7 @@ async function testConnection(rawSettings) {
 
   let apiVersion = '';
   try {
-    const apiResponse = await request(settings, '/api/v2/app/webapiVersion');
+    const apiResponse = await request(client, '/api/v2/app/webapiVersion');
     apiVersion = (await apiResponse.text()).trim();
   } catch (error) {
     apiVersion = '';
@@ -437,7 +473,7 @@ async function testConnection(rawSettings) {
 
   let defaultSavePath = '';
   try {
-    const pathResponse = await request(settings, '/api/v2/app/defaultSavePath');
+    const pathResponse = await request(client, '/api/v2/app/defaultSavePath');
     defaultSavePath = (await pathResponse.text()).trim();
   } catch (error) {
     defaultSavePath = '';
@@ -445,12 +481,14 @@ async function testConnection(rawSettings) {
 
   let categories = [];
   try {
-    categories = await getCategories(settings);
+    categories = await getCategories(client);
   } catch (error) {
     categories = [];
   }
 
   return {
+    clientId: client.id,
+    clientName: client.name,
     version: version || 'unknown',
     apiVersion: apiVersion || 'unknown',
     defaultSavePath: defaultSavePath,
@@ -460,7 +498,7 @@ async function testConnection(rawSettings) {
   };
 }
 
-async function addTorrent(settings, payload) {
+async function addTorrent(client, payload) {
   const magnet = Magnet.parseMagnet(payload.magnet);
   if (!magnet || !magnet.infoHash) {
     throw new QbError('That link is not a valid magnet link (missing infohash).', 'magnet');
@@ -469,9 +507,10 @@ async function addTorrent(settings, payload) {
   const savePath = String(payload.savePath || '').trim();
   const category = String(payload.category || '').trim();
   const paused = !!payload.paused;
+  const tags = payload.tags == null ? String(client.tags || '').trim() : String(payload.tags).trim();
 
   if (category) {
-    await ensureCategory(settings, category, savePath);
+    await ensureCategory(client, category, savePath);
   }
 
   const form = new FormData();
@@ -481,11 +520,11 @@ async function addTorrent(settings, payload) {
     form.append('autoTMM', 'false');
   }
   if (category) form.append('category', category);
-  if (settings.tags) form.append('tags', settings.tags);
+  if (tags) form.append('tags', tags);
   form.append('paused', paused ? 'true' : 'false');
   form.append('stopped', paused ? 'true' : 'false');
 
-  const response = await request(settings, '/api/v2/torrents/add', {
+  const response = await request(client, '/api/v2/torrents/add', {
     method: 'POST',
     body: form
   });
@@ -499,20 +538,23 @@ async function addTorrent(settings, payload) {
   }
 
   return {
+    clientId: client.id,
+    clientName: client.name,
     hash: magnet.infoHash,
     name: magnet.name || payload.name || '',
     savePath: savePath,
     category: category,
+    tags: tags,
     paused: paused,
-    serverUrl: response.__wsmServerUrl || settings.serverUrl
+    serverUrl: response.__wsmServerUrl || client.serverUrl
   };
 }
 
-async function setLocation(settings, hash, location) {
+async function setLocation(client, hash, location) {
   const form = new FormData();
   form.append('hashes', hash);
   form.append('location', location);
-  const response = await request(settings, '/api/v2/torrents/setLocation', {
+  const response = await request(client, '/api/v2/torrents/setLocation', {
     method: 'POST',
     body: form
   });
@@ -544,141 +586,178 @@ function pathLooksInside(savePath, target) {
   return actual === parent || actual.indexOf(parent + '/') === 0;
 }
 
+/* Match old queue entries that only stored the server address. */
+function pendingClient(settings, item) {
+  if (item.clientId) {
+    return settings.clients.find(function (client) {
+      return client.id === item.clientId;
+    }) || null;
+  }
+  if (item.serverUrl) {
+    return settings.clients.find(function (client) {
+      return Config.clientAddresses(client).indexOf(item.serverUrl) !== -1;
+    }) || null;
+  }
+  return settings.clients.length === 1 ? settings.clients[0] : null;
+}
+
 async function checkMoves() {
   return serialized(async function () {
     const settings = await getSettings();
     const pending = await getPending();
-    if (!settings.autoMoveCompleted || !pending.length || !Config.isConfigured(settings)) {
-      if (!settings.autoMoveCompleted) await updateBadge([]);
+    const anyAutoMove = settings.clients.some(function (client) {
+      return client.autoMoveCompleted;
+    });
+    if (!anyAutoMove || !pending.length) {
+      if (!anyAutoMove) await updateBadge([]);
       return { checked: 0, moved: 0, pending: pending.length };
     }
 
-    const addresses = Config.serverAddresses(settings);
-    const mine = pending.filter(function (item) {
-      return !item.serverUrl || addresses.indexOf(item.serverUrl) !== -1;
-    });
-    const others = pending.filter(function (item) {
-      return item.serverUrl && addresses.indexOf(item.serverUrl) === -1;
-    });
+    const groups = new Map();
+    const untouched = [];
 
-    if (!mine.length) {
-      await setPending(others);
-      return { checked: 0, moved: 0, pending: others.length };
-    }
-
-    const hashes = mine.map(function (item) { return item.hash; });
-    let torrents;
-    try {
-      const data = await requestJson(
-        settings,
-        '/api/v2/torrents/info?hashes=' + encodeURIComponent(hashes.join('|'))
-      );
-      torrents = Array.isArray(data) ? data : [];
-    } catch (error) {
-      return { checked: 0, moved: 0, pending: pending.length, error: error.message };
-    }
-
-    const byHash = new Map();
-    torrents.forEach(function (torrent) {
-      if (torrent && torrent.hash) byHash.set(String(torrent.hash).toLowerCase(), torrent);
+    pending.forEach(function (item) {
+      const client = pendingClient(settings, item);
+      if (!client || !client.autoMoveCompleted) {
+        untouched.push(item);
+        return;
+      }
+      const entry = item.clientId ? item : Object.assign({}, item, {
+        clientId: client.id,
+        clientName: client.name
+      });
+      if (!groups.has(client.id)) groups.set(client.id, { client: client, items: [] });
+      groups.get(client.id).items.push(entry);
     });
 
     const remaining = [];
     const now = Date.now();
+    let checked = 0;
     let moved = 0;
 
-    for (const item of mine) {
-      const torrent = byHash.get(String(item.hash).toLowerCase());
+    for (const group of groups.values()) {
+      const client = group.client;
+      const mine = group.items;
+      checked += mine.length;
 
-      if (!torrent) {
-        const age = now - (item.addedAt || 0);
-        if (age < MISSING_TORRENT_GRACE_MS || (item.attempts || 0) < MAX_MOVE_ATTEMPTS) {
-          remaining.push(Object.assign({}, item, {
-            attempts: (item.attempts || 0) + 1
-          }));
-        } else {
-          await addHistory({
-            hash: item.hash,
-            name: item.name,
-            to: item.to,
-            at: now,
-            ok: false,
-            error: 'Torrent disappeared from qBittorrent before it finished.'
-          });
-        }
-        continue;
-      }
-
-      if (pathLooksInside(torrent.save_path, item.to)) {
-        moved += 1;
-        await addHistory({
-          hash: item.hash,
-          name: item.name || torrent.name,
-          to: item.to,
-          at: now,
-          ok: true,
-          alreadyThere: true
-        });
-        continue;
-      }
-
-      if (!isFinished(torrent)) {
-        remaining.push(item);
-        continue;
-      }
-
+      const hashes = mine.map(function (item) { return item.hash; });
+      let torrents;
       try {
-        await setLocation(settings, item.hash, item.to);
-        moved += 1;
-        await addHistory({
-          hash: item.hash,
-          name: item.name || torrent.name,
-          to: item.to,
-          at: now,
-          ok: true
-        });
+        const data = await requestJson(
+          client,
+          '/api/v2/torrents/info?hashes=' + encodeURIComponent(hashes.join('|'))
+        );
+        torrents = Array.isArray(data) ? data : [];
       } catch (error) {
-        const attempts = (item.attempts || 0) + 1;
-        if (attempts >= MAX_MOVE_ATTEMPTS) {
+        remaining.push.apply(remaining, mine);
+        continue;
+      }
+
+      const byHash = new Map();
+      torrents.forEach(function (torrent) {
+        if (torrent && torrent.hash) byHash.set(String(torrent.hash).toLowerCase(), torrent);
+      });
+
+      for (const item of mine) {
+        const torrent = byHash.get(String(item.hash).toLowerCase());
+
+        if (!torrent) {
+          const age = now - (item.addedAt || 0);
+          if (age < MISSING_TORRENT_GRACE_MS || (item.attempts || 0) < MAX_MOVE_ATTEMPTS) {
+            remaining.push(Object.assign({}, item, {
+              attempts: (item.attempts || 0) + 1
+            }));
+          } else {
+            await addHistory({
+              clientId: client.id,
+              clientName: client.name,
+              hash: item.hash,
+              name: item.name,
+              to: item.to,
+              at: now,
+              ok: false,
+              error: 'Torrent disappeared from ' + client.name + ' before it finished.'
+            });
+          }
+          continue;
+        }
+
+        if (pathLooksInside(torrent.save_path, item.to)) {
+          moved += 1;
           await addHistory({
+            clientId: client.id,
+            clientName: client.name,
             hash: item.hash,
             name: item.name || torrent.name,
             to: item.to,
             at: now,
-            ok: false,
-            error: error.message
+            ok: true,
+            alreadyThere: true
           });
-        } else {
-          remaining.push(Object.assign({}, item, {
-            attempts: attempts,
-            lastError: error.message
-          }));
+          continue;
+        }
+
+        if (!isFinished(torrent)) {
+          remaining.push(item);
+          continue;
+        }
+
+        try {
+          await setLocation(client, item.hash, item.to);
+          moved += 1;
+          await addHistory({
+            clientId: client.id,
+            clientName: client.name,
+            hash: item.hash,
+            name: item.name || torrent.name,
+            to: item.to,
+            at: now,
+            ok: true
+          });
+        } catch (error) {
+          const attempts = (item.attempts || 0) + 1;
+          if (attempts >= MAX_MOVE_ATTEMPTS) {
+            await addHistory({
+              clientId: client.id,
+              clientName: client.name,
+              hash: item.hash,
+              name: item.name || torrent.name,
+              to: item.to,
+              at: now,
+              ok: false,
+              error: error.message
+            });
+          } else {
+            remaining.push(Object.assign({}, item, {
+              attempts: attempts,
+              lastError: error.message
+            }));
+          }
         }
       }
     }
 
-    await setPending(others.concat(remaining));
-    return { checked: mine.length, moved: moved, pending: others.length + remaining.length };
+    const all = untouched.concat(remaining);
+    await setPending(all);
+    return { checked: checked, moved: moved, pending: all.length };
   });
 }
 
-function moveStorageFor(settings, storageId) {
-  const storage = Config.storageById(settings, storageId);
-  return storage && storage.movePath ? storage.movePath : '';
-}
-
-async function scheduleMove(settings, result, storageId) {
-  const location = moveStorageFor(settings, storageId);
-  if (!location || !result.hash || !settings.autoMoveCompleted) return false;
+async function scheduleMove(client, result, storageId, movePath) {
+  const storage = Config.storageByIdInClient(client, storageId);
+  const location = String(movePath || '').trim() || (storage && storage.movePath ? storage.movePath : '');
+  if (!location || !result.hash || !client.autoMoveCompleted) return false;
 
   try {
     await serialized(async function () {
       const pending = await getPending();
-      const serverUrl = result.serverUrl || settings.serverUrl;
+      const serverUrl = result.serverUrl || client.serverUrl;
       const filtered = pending.filter(function (item) {
-        return !(item.hash === result.hash && item.serverUrl === serverUrl);
+        return !(item.hash === result.hash && item.clientId === client.id);
       });
       filtered.push({
+        clientId: client.id,
+        clientName: client.name,
         hash: result.hash,
         name: result.name,
         to: location,
@@ -714,6 +793,19 @@ function requireExtensionPage(sender) {
   }
 }
 
+async function publicSettingsWithActivity(settings) {
+  const value = Config.normalizeSettings(settings);
+  const pub = Config.publicSettings(value);
+  pub.clients = await Promise.all(value.clients.map(async function (client) {
+    return Object.assign(Config.publicClient(client), {
+      activeServer: await activeServerUrl(client)
+    });
+  }));
+  const preferred = findClient(value, value.lastClientId);
+  pub.activeServer = preferred ? await activeServerUrl(preferred) : '';
+  return pub;
+}
+
 async function handleMessage(message, sender) {
   const type = message && message.type;
 
@@ -732,37 +824,45 @@ async function handleMessage(message, sender) {
 
     case 'wsm:public': {
       const settings = await getSettings();
-      const pub = Config.publicSettings(settings);
-      pub.activeServer = await activeServerUrl(settings);
-      return { settings: pub };
+      return { settings: await publicSettingsWithActivity(settings) };
     }
 
     case 'wsm:add': {
       const settings = await getSettings();
-      if (!Config.isConfigured(settings)) {
+      const payload = message.payload || {};
+      const client = findClient(settings, cleanText(payload.clientId, 100));
+      if (!client || !Config.isClientConfigured(client)) {
         throw new QbError('qBittorrent is not configured yet.', 'config');
       }
-      const payload = message.payload || {};
       const magnet = cleanText(payload.magnet, 20000);
       if (!/^magnet:\?/i.test(magnet)) {
         throw new QbError('That link is not a magnet link.', 'magnet');
       }
-      const result = await addTorrent(settings, {
+      const result = await addTorrent(client, {
         magnet: magnet,
         name: cleanText(payload.name, 500),
         category: cleanText(payload.category, 300),
         savePath: cleanText(payload.savePath, 1000),
+        tags: payload.tags == null ? null : cleanText(payload.tags, 300),
         paused: !!payload.paused
       });
-      const moveScheduled = await scheduleMove(settings, result, payload.storageId);
+      const moveScheduled = await scheduleMove(
+        client,
+        result,
+        cleanText(payload.storageId, 100),
+        cleanText(payload.movePath, 1000)
+      );
+      await rememberLastClient(client.id);
       return { result: result, moveScheduled: moveScheduled };
     }
 
     case 'wsm:categories': {
       const settings = await getSettings();
-      if (!Config.isConfigured(settings)) return { categories: [] };
+      const payload = message.payload || {};
+      const client = findClient(settings, cleanText(message.clientId || payload.clientId, 100));
+      if (!client || !Config.isClientConfigured(client)) return { categories: [] };
       try {
-        return { categories: await getCategories(settings) };
+        return { categories: await getCategories(client) };
       } catch (error) {
         return { categories: [], error: error.message };
       }
@@ -775,7 +875,8 @@ async function handleMessage(message, sender) {
 
     case 'wsm:openServer': {
       const settings = await getSettings();
-      const serverUrl = await activeServerUrl(settings);
+      const client = findClient(settings, cleanText(message.clientId, 100));
+      const serverUrl = await activeServerUrl(client);
       if (Config.isHttpUrl(serverUrl)) {
         await chrome.tabs.create({ url: serverUrl });
       }
@@ -783,9 +884,15 @@ async function handleMessage(message, sender) {
     }
 
     case 'qb:test': {
-      const override = isExtensionPage(sender) ? message.settings : null;
-      const settings = override ? Config.normalizeSettings(override) : await getSettings();
-      return { result: await testConnection(settings) };
+      const trusted = isExtensionPage(sender);
+      const settings = trusted && message.settings
+        ? Config.normalizeSettings(message.settings)
+        : await getSettings();
+      const client = trusted && message.client
+        ? Config.normalizeClient(message.client, 0)
+        : findClient(settings, cleanText(message.clientId, 100));
+      if (!client) throw new QbError('Add a qBittorrent client first.', 'config');
+      return { result: await testConnection(client) };
     }
 
     case 'status:get': {
@@ -793,11 +900,18 @@ async function handleMessage(message, sender) {
       const settings = await getSettings();
       const pending = await getPending();
       const stored = await chrome.storage.local.get(HISTORY_KEY);
+      const clients = await Promise.all(settings.clients.map(async function (client) {
+        return Object.assign(Config.publicClient(client), {
+          activeServer: await activeServerUrl(client)
+        });
+      }));
+      const preferred = findClient(settings, settings.lastClientId);
       return {
         pending: pending,
         history: Array.isArray(stored[HISTORY_KEY]) ? stored[HISTORY_KEY].slice(0, 10) : [],
         configured: Config.isConfigured(settings),
-        activeServer: await activeServerUrl(settings),
+        activeServer: preferred ? await activeServerUrl(preferred) : '',
+        clients: clients,
         settings: Config.publicSettings(settings)
       };
     }
@@ -809,7 +923,10 @@ async function handleMessage(message, sender) {
 
     case 'moves:trigger': {
       const settings = await getSettings();
-      if (!settings.autoMoveCompleted || !Config.isConfigured(settings)) {
+      const anyAutoMove = settings.clients.some(function (client) {
+        return client.autoMoveCompleted;
+      });
+      if (!anyAutoMove || !Config.isConfigured(settings)) {
         return { result: { checked: 0, moved: 0, pending: 0 } };
       }
       return { result: await checkMoves() };

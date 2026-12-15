@@ -33,6 +33,48 @@
     window.close();
   }
 
+  function renderClients(clients) {
+    const list = document.getElementById('client-list');
+    list.innerHTML = '';
+
+    if (!clients.length) {
+      const li = document.createElement('li');
+      li.className = 'client-row is-empty';
+      li.textContent = 'Not configured';
+      list.appendChild(li);
+      return;
+    }
+
+    clients.forEach(function (client) {
+      const li = document.createElement('li');
+      li.className = 'client-row';
+
+      const main = document.createElement('div');
+      main.className = 'client-main';
+
+      const name = document.createElement('span');
+      name.className = 'client-name';
+      name.textContent = client.name || 'qBittorrent';
+      main.appendChild(name);
+
+      const meta = document.createElement('span');
+      meta.className = 'client-meta';
+      meta.textContent = client.configured
+        ? (client.activeServer ? Config.serverLabel(client.activeServer) : 'No working address yet')
+        : 'Setup needed';
+      main.appendChild(meta);
+
+      li.appendChild(main);
+
+      const state = document.createElement('span');
+      state.className = 'client-state' + (client.configured ? ' is-ready' : '');
+      state.textContent = client.configured ? 'Ready' : 'Setup';
+      li.appendChild(state);
+
+      list.appendChild(li);
+    });
+  }
+
   async function load() {
     const pill = document.getElementById('state-pill');
     document.getElementById('version').textContent = 'v' + chrome.runtime.getManifest().version;
@@ -40,23 +82,22 @@
       const response = await send({ type: 'status:get' });
       if (!response.ok) throw new Error(response.error || 'Could not load status.');
 
-      const settings = Config.normalizeSettings(response.settings);
+      const settings = response.settings || {};
       const configured = response.configured;
       const pending = response.pending || [];
+      const clients = response.clients && response.clients.length
+        ? response.clients
+        : (settings.clients || []);
+      const configuredClients = clients.filter(function (client) { return client.configured; });
 
       pill.textContent = configured ? 'Ready' : 'Setup needed';
       pill.classList.toggle('is-ready', configured);
       pill.classList.toggle('is-warn', !configured);
 
-      const serverValue = document.getElementById('server-value');
-      const activeServer = response.activeServer || settings.serverUrl;
-      const addresses = settings.serverUrls || (settings.serverUrl ? [settings.serverUrl] : []);
-      serverValue.textContent = activeServer
-        ? Config.serverLabel(activeServer)
-        : 'Not configured';
-      serverValue.title = addresses.length ? addresses.join('\n') : '';
+      renderClients(clients);
 
       const openServer = document.getElementById('open-server');
+      const activeServer = response.activeServer || (configuredClients[0] && configuredClients[0].activeServer) || '';
       openServer.disabled = !activeServer;
       if (activeServer) {
         openServer.addEventListener('click', function () {
@@ -72,8 +113,8 @@
 
       document.getElementById('setup-hint').hidden = configured;
       document.getElementById('ask-note').textContent = configured && !settings.askBeforeAdding
-        ? 'Magnet clicks are added immediately with your default folders.'
-        : 'Click a magnet link on WatchSoMuch to choose a folder and add it.';
+        ? 'Magnet clicks are added immediately to the last used client with your default folders.'
+        : 'Click a magnet link on WatchSoMuch to choose a client, folder and add it.';
 
       const count = document.getElementById('queue-count');
       count.textContent = String(pending.length);
@@ -89,14 +130,14 @@
         name.title = item.hash;
         const path = document.createElement('span');
         path.className = 'queue-path';
-        path.textContent = '→ ' + item.to;
+        path.textContent = (item.clientName ? item.clientName + ' · ' : '') + '→ ' + item.to;
         li.appendChild(name);
         li.appendChild(path);
         list.appendChild(li);
       });
 
       const empty = document.getElementById('queue-empty');
-      if (!settings.autoMoveCompleted) {
+      if (!settings.clients.some(function (client) { return client.autoMoveCompleted; })) {
         empty.hidden = false;
         empty.textContent = 'Automatic moving is turned off. Enable it in Settings.';
       } else if (pending.length) {
@@ -108,7 +149,12 @@
     } catch (error) {
       pill.textContent = 'Error';
       pill.classList.add('is-warn');
-      document.getElementById('server-value').textContent = error.message || 'Could not load status.';
+      const list = document.getElementById('client-list');
+      list.innerHTML = '';
+      const li = document.createElement('li');
+      li.className = 'client-row is-empty';
+      li.textContent = error.message || 'Could not load status.';
+      list.appendChild(li);
     }
   }
 

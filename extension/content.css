@@ -219,6 +219,69 @@
   font: 400 13px/1.5 inherit;
 }
 
+#wsm2qb-root .wsm2qb-clients {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+#wsm2qb-root .wsm2qb-client {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  margin: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--wsm2qb-line);
+  border-radius: 12px;
+  background: var(--wsm2qb-soft);
+  color: var(--wsm2qb-fg);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 120ms ease, background 120ms ease, transform 80ms ease;
+}
+
+#wsm2qb-root .wsm2qb-client:hover {
+  border-color: var(--wsm2qb-primary);
+  background: var(--wsm2qb-bg);
+}
+
+#wsm2qb-root .wsm2qb-client:active {
+  transform: translateY(1px);
+}
+
+#wsm2qb-root .wsm2qb-client-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+#wsm2qb-root .wsm2qb-client-name {
+  color: var(--wsm2qb-fg);
+  font: 600 13.5px/1.35 inherit;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#wsm2qb-root .wsm2qb-client-meta {
+  color: var(--wsm2qb-muted);
+  font: 400 11.5px/1.4 inherit;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#wsm2qb-root .wsm2qb-client-go {
+  flex: 0 0 auto;
+  color: var(--wsm2qb-primary);
+  font: 600 16px/1 inherit;
+}
+
 #wsm2qb-root .wsm2qb-field {
   display: block;
   margin: 0 0 14px;

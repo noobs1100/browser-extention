@@ -2,8 +2,8 @@
   "manifest_version": 3,
   "name": "Magnet to qBittorrent for WatchSoMuch",
   "short_name": "WSM → qBittorrent",
-  "version": "1.2.0",
-  "description": "Click a magnet on WatchSoMuch, pick a folder, and send it straight to qBittorrent. Finished downloads can be moved automatically.",
+  "version": "1.3.0",
+  "description": "Click a magnet on WatchSoMuch, choose a qBittorrent client and folder, and send it. Finished downloads can be moved automatically.",
   "permissions": [
     "storage",
     "alarms"

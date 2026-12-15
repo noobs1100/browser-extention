@@ -53,12 +53,15 @@ test('a second content script covers other websites but not WatchSoMuch twice', 
   assert.ok(entry.exclude_matches.some(function (item) { return item.includes('watchsomuch.to'); }));
 });
 
-test('options page accepts a list of server addresses', function () {
+test('options page accepts a list of clients and server addresses', function () {
   const html = fs.readFileSync(path.join(EXT, 'options.html'), 'utf8');
   const js = fs.readFileSync(path.join(EXT, 'options.js'), 'utf8');
-  assert.match(html, /id="server-urls"/);
+  assert.match(html, /id="client-list"/);
+  assert.match(html, /id="add-client"/);
+  assert.match(html, /data-field="serverUrls"/);
   assert.match(html, /One address per line/);
   assert.match(js, /serverUrls:/);
+  assert.match(js, /clients: clients/);
 });
 
 test('package.json version matches the manifest version', function () {
@@ -79,4 +82,22 @@ test('no inline script tags in extension pages', function () {
       assert.match(tag, /src=/, 'Inline script in ' + file);
     });
   });
+});
+
+test('options page lets each client define category and tag folder rules', function () {
+  const html = fs.readFileSync(path.join(EXT, 'options.html'), 'utf8');
+  const js = fs.readFileSync(path.join(EXT, 'options.js'), 'utf8');
+  assert.match(html, /id="folder-rule-template"/);
+  assert.match(html, /data-role="rule-list"/);
+  assert.match(html, /data-action="add-rule"/);
+  assert.match(js, /folderRules: ruleValues\(card\)/);
+  assert.match(js, /folderRuleForClient|renderRules/);
+});
+
+test('popup lists the configured clients', function () {
+  const html = fs.readFileSync(path.join(EXT, 'popup.html'), 'utf8');
+  const js = fs.readFileSync(path.join(EXT, 'popup.js'), 'utf8');
+  assert.match(html, /id="client-list"/);
+  assert.match(js, /renderClients/);
+  assert.match(js, /client\.activeServer/);
 });

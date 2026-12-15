@@ -5,10 +5,12 @@
   const $ = function (selector, scope) {
     return (scope || document).querySelector(selector);
   };
+  const $$ = function (selector, scope) {
+    return Array.prototype.slice.call((scope || document).querySelectorAll(selector));
+  };
 
   let current = null;
   let dirty = false;
-  let categoryCache = [];
   let defaultSavePath = '';
 
   function send(message) {
@@ -75,30 +77,58 @@
   function updateSetupState(settings) {
     const pill = $('#setup-state');
     pill.classList.remove('is-ready', 'is-warn');
-    if (Config.isConfigured(settings)) {
-      pill.textContent = 'Ready';
+    const configured = Config.configuredClients(settings);
+    if (configured.length) {
+      pill.textContent = configured.length === 1 ? 'Ready' : configured.length + ' clients ready';
       pill.classList.add('is-ready');
       return;
     }
-    if (Config.serverAddresses(settings).length) {
-      pill.textContent = settings.authMode === 'password' ? 'Needs login details' : 'Needs API key';
-      pill.classList.add('is-warn');
-      return;
-    }
-    pill.textContent = 'Setup needed';
+    const withAddresses = settings.clients.filter(function (client) {
+      return Config.clientAddresses(client).length;
+    });
+    pill.textContent = withAddresses.length ? 'Needs credentials' : 'Setup needed';
     pill.classList.add('is-warn');
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Client cards                                                        */
+  /* ------------------------------------------------------------------ */
+
+  function clientCards() {
+    return $$('.client-card');
+  }
+
+  function clientName(card) {
+    return $('[data-field="name"]', card).value.trim() || 'qBittorrent';
+  }
+
+  function nextClientName() {
+    const names = new Set(clientCards().map(function (card) {
+      return clientName(card).toLowerCase();
+    }));
+    if (!names.has('qbittorrent')) return 'qBittorrent';
+    let number = 2;
+    while (names.has('qbittorrent ' + number)) number += 1;
+    return 'qBittorrent ' + number;
+  }
+
+  function updateAuthFields(card) {
+    const mode = $('[data-field="authMode"]', card).value;
+    $$('[data-auth]', card).forEach(function (element) {
+      element.hidden = element.getAttribute('data-auth') !== mode;
+    });
   }
 
   /* ------------------------------------------------------------------ */
   /* Storage rows                                                        */
   /* ------------------------------------------------------------------ */
 
-  function storageRows() {
-    return Array.prototype.slice.call(document.querySelectorAll('.storage-row'));
+  function storageRows(card) {
+    return $$('.storage-row', card);
   }
 
-  function storageValues() {
-    return storageRows().map(function (row, index) {
+  function storageValues(card) {
+    return storageRows(card).map(function (row, index) {
       return {
         id: row.getAttribute('data-id') || Config.newId(),
         name: $('[data-field="name"]', row).value.trim() || 'Storage ' + (index + 1),
@@ -109,10 +139,10 @@
     });
   }
 
-  function updateDefaultOptions(preferred) {
-    const rows = storageValues();
-    const movie = $('#default-movie');
-    const tv = $('#default-tv');
+  function updateDefaultOptions(card, preferred) {
+    const rows = storageValues(card);
+    const movie = $('[data-field="defaultMovieStorage"]', card);
+    const tv = $('[data-field="defaultTvStorage"]', card);
     const keepMovie = (preferred && preferred.defaultMovieStorage) || movie.value;
     const keepTv = (preferred && preferred.defaultTvStorage) || tv.value;
 
@@ -137,9 +167,15 @@
     const list = $('#path-options');
     const values = new Set();
     if (defaultSavePath) values.add(defaultSavePath);
-    storageValues().forEach(function (row) {
-      if (row.savePath) values.add(row.savePath);
-      if (row.movePath) values.add(row.movePath);
+    clientCards().forEach(function (card) {
+      storageValues(card).forEach(function (row) {
+        if (row.savePath) values.add(row.savePath);
+        if (row.movePath) values.add(row.movePath);
+      });
+      ruleValues(card).forEach(function (rule) {
+        if (rule.savePath) values.add(rule.savePath);
+        if (rule.movePath) values.add(rule.movePath);
+      });
     });
     list.innerHTML = '';
     Array.from(values).sort().forEach(function (value) {
@@ -150,35 +186,32 @@
   }
 
   function setCategoryOptions(list) {
-    categoryCache = list || [];
     const datalist = $('#category-options');
     datalist.innerHTML = '';
-    categoryCache.forEach(function (item) {
+    (list || []).forEach(function (item) {
       const option = document.createElement('option');
       option.value = item.name;
       datalist.appendChild(option);
     });
   }
 
-  function attachRow(row) {
+  function attachStorageRow(row, card) {
     if (!row.getAttribute('data-id')) row.setAttribute('data-id', Config.newId());
     $('[data-action="remove"]', row).addEventListener('click', function () {
-      if (storageRows().length <= 1) {
-        toast('Keep at least one storage location.', 'error');
+      if (storageRows(card).length <= 1) {
+        toast('Keep at least one storage location per client.', 'error');
         return;
       }
       row.remove();
-      updateDefaultOptions();
+      updateDefaultOptions(card);
       updatePathOptions();
       markDirty();
     });
-    row.querySelectorAll('[data-field="name"]').forEach(function (input) {
-      input.addEventListener('input', function () {
-        updateDefaultOptions();
-        updatePathOptions();
-      });
+    $('[data-field="name"]', row).addEventListener('input', function () {
+      updateDefaultOptions(card);
+      updatePathOptions();
     });
-    row.querySelectorAll('input').forEach(function (input) {
+    $$('input', row).forEach(function (input) {
       input.addEventListener('input', function () {
         updatePathOptions();
         markDirty();
@@ -187,7 +220,7 @@
     });
   }
 
-  function addStorageRow(storage) {
+  function addStorageRow(card, storage) {
     const template = $('#storage-template');
     const row = template.content.firstElementChild.cloneNode(true);
     row.setAttribute('data-id', storage && storage.id ? storage.id : Config.newId());
@@ -195,117 +228,112 @@
     $('[data-field="category"]', row).value = storage ? storage.category : '';
     $('[data-field="savePath"]', row).value = storage ? storage.savePath : '';
     $('[data-field="movePath"]', row).value = storage ? storage.movePath : '';
-    attachRow(row);
-    $('#storage-list').appendChild(row);
+    attachStorageRow(row, card);
+    $('[data-role="storage-list"]', card).appendChild(row);
     return row;
   }
 
-  function renderStorages(storages) {
-    $('#storage-list').innerHTML = '';
-    storages.forEach(addStorageRow);
-  }
-
-  /* ------------------------------------------------------------------ */
-  /* Form                                                               */
-  /* ------------------------------------------------------------------ */
-
-  function updateAuthFields() {
-    const modeEl = $('input[name="auth-mode"]:checked');
-    const mode = modeEl ? modeEl.value : 'api';
-    $('#api-fields').hidden = mode !== 'api';
-    $('#password-fields').hidden = mode !== 'password';
-    $('#none-fields').hidden = mode !== 'none';
-  }
-
-  function fillForm(settings) {
-    const urls = settings.serverUrls && settings.serverUrls.length
-      ? settings.serverUrls
-      : (settings.serverUrl ? [settings.serverUrl] : []);
-    $('#server-urls').value = urls.join('\n');
-    $('input[name="auth-mode"][value="' + settings.authMode + '"]').checked = true;
-    $('#api-key').value = settings.apiKey || '';
-    $('#username').value = settings.username || '';
-    $('#password').value = settings.password || '';
-    $('#ask-before-adding').checked = settings.askBeforeAdding;
-    $('#intercept-direct').checked = settings.interceptDirectDownload;
-    $('#intercept-all-sites').checked = settings.interceptAllSites;
-    $('#add-paused').checked = settings.addPaused;
-    $('#auto-move').checked = settings.autoMoveCompleted;
-    $('#tags').value = settings.tags || '';
-
-    renderStorages(settings.storages);
-    updateDefaultOptions(settings);
-    updatePathOptions();
-    updateAuthFields();
-    updateSetupState(settings);
-  }
-
-  function collect() {
-    const modeEl = $('input[name="auth-mode"]:checked');
-    return Config.normalizeSettings({
-      serverUrls: $('#server-urls').value.split(/\r?\n/).map(function (value) {
-        return value.trim();
-      }).filter(Boolean),
-      authMode: modeEl ? modeEl.value : 'api',
-      apiKey: $('#api-key').value,
-      username: $('#username').value,
-      password: $('#password').value,
-      storages: storageValues(),
-      defaultMovieStorage: $('#default-movie').value,
-      defaultTvStorage: $('#default-tv').value,
-      askBeforeAdding: $('#ask-before-adding').checked,
-      addPaused: $('#add-paused').checked,
-      interceptDirectDownload: $('#intercept-direct').checked,
-      interceptAllSites: $('#intercept-all-sites').checked,
-      autoMoveCompleted: $('#auto-move').checked,
-      tags: $('#tags').value
+  function renderStorages(card, storages) {
+    $('[data-role="storage-list"]', card).innerHTML = '';
+    (storages || []).forEach(function (storage) {
+      addStorageRow(card, storage);
     });
   }
 
-  function validate(settings) {
-    const invalid = settings.serverUrls.find(function (value) {
-      return !Config.isHttpUrl(value);
-    });
-    if (invalid) {
-      return '“' + invalid + '” is not a valid server address. Each line must start with http:// or https:// and include a host.';
-    }
-    const hasServer = Config.serverAddresses(settings).length > 0;
-    if (hasServer && settings.authMode === 'api' && !settings.apiKey) {
-      return 'Enter the qBittorrent API key, or switch to username and password.';
-    }
-    if (hasServer && settings.authMode === 'password' && (!settings.username || !settings.password)) {
-      return 'Enter both the qBittorrent username and password.';
-    }
-    if (!settings.storages.length) {
-      return 'Add at least one storage location.';
-    }
-    return '';
+  /* ------------------------------------------------------------------ */
+  /* Category and tag folder rules                                       */
+  /* ------------------------------------------------------------------ */
+
+  function ruleRows(card) {
+    return $$('.rule-row', card);
   }
 
-  /* ------------------------------------------------------------------ */
-  /* Test + save                                                         */
-  /* ------------------------------------------------------------------ */
+  function ruleValues(card) {
+    return ruleRows(card).map(function (row) {
+      return {
+        id: row.getAttribute('data-id') || Config.newRuleId(),
+        match: $('[data-field="match"]', row).value === 'tag' ? 'tag' : 'category',
+        value: $('[data-field="value"]', row).value.trim(),
+        savePath: $('[data-field="savePath"]', row).value.trim(),
+        movePath: $('[data-field="movePath"]', row).value.trim()
+      };
+    });
+  }
 
-  function showTestResult(html, isError) {
-    const element = $('#test-result');
+  function attachRuleRow(row, card) {
+    if (!row.getAttribute('data-id')) row.setAttribute('data-id', Config.newRuleId());
+    $('[data-action="remove-rule"]', row).addEventListener('click', function () {
+      row.remove();
+      updatePathOptions();
+      markDirty();
+    });
+    $$('input, select', row).forEach(function (input) {
+      input.addEventListener('input', function () {
+        updatePathOptions();
+        markDirty();
+      });
+      input.addEventListener('change', markDirty);
+    });
+  }
+
+  function addRuleRow(card, rule) {
+    const template = $('#folder-rule-template');
+    const row = template.content.firstElementChild.cloneNode(true);
+    row.setAttribute('data-id', rule && rule.id ? rule.id : Config.newRuleId());
+    $('[data-field="match"]', row).value = rule && rule.match === 'tag' ? 'tag' : 'category';
+    $('[data-field="value"]', row).value = rule ? rule.value || '' : '';
+    $('[data-field="savePath"]', row).value = rule ? rule.savePath || '' : '';
+    $('[data-field="movePath"]', row).value = rule ? rule.movePath || '' : '';
+    attachRuleRow(row, card);
+    $('[data-role="rule-list"]', card).appendChild(row);
+    return row;
+  }
+
+  function renderRules(card, rules) {
+    $('[data-role="rule-list"]', card).innerHTML = '';
+    (rules || []).forEach(function (rule) {
+      addRuleRow(card, rule);
+    });
+  }
+
+  function showTestResult(card, html, isError) {
+    const element = $('[data-role="test-result"]', card);
     element.hidden = false;
     element.classList.toggle('is-error', !!isError);
     element.innerHTML = html;
   }
 
-  async function testConnection() {
-    const settings = collect();
-    const problem = validate(settings);
+  function validateClient(client) {
+    const invalid = client.serverUrls.find(function (value) {
+      return !Config.isHttpUrl(value);
+    });
+    if (invalid) {
+      return '“' + invalid + '” is not a valid server address. Each line must start with http:// or https:// and include a host.';
+    }
+    if (!Config.clientAddresses(client).length) return '';
+    if (client.authMode === 'api' && !client.apiKey) {
+      return 'Enter the qBittorrent API key, or switch to username and password.';
+    }
+    if (client.authMode === 'password' && (!client.username || !client.password)) {
+      return 'Enter both the qBittorrent username and password.';
+    }
+    return '';
+  }
+
+  async function testClient(card) {
+    const index = clientCards().indexOf(card);
+    const client = collectClient(card, index < 0 ? 0 : index);
+    const problem = validateClient(client);
     if (problem) {
-      showTestResult(escapeHtml(problem), true);
+      showTestResult(card, escapeHtml(problem), true);
       return;
     }
 
-    const button = $('#test-connection');
+    const button = $('[data-action="test"]', card);
     button.disabled = true;
     button.textContent = 'Testing…';
     try {
-      const response = await send({ type: 'qb:test', settings: settings });
+      const response = await send({ type: 'qb:test', client: client });
       if (!response.ok) throw new Error(response.error || 'Connection failed.');
 
       const result = response.result || {};
@@ -320,9 +348,10 @@
         return item.error || Config.serverLabel(item.serverUrl);
       });
       showTestResult(
+        card,
         '<strong>Connected.</strong> qBittorrent ' + escapeHtml(result.version || 'unknown') +
         ' · WebAPI ' + escapeHtml(result.apiVersion || 'unknown') + '<br>' +
-        'Address: <code>' + escapeHtml(result.serverUrl || settings.serverUrl) + '</code><br>' +
+        'Address: <code>' + escapeHtml(result.serverUrl || client.serverUrls[0] || '') + '</code><br>' +
         (skipped.length
           ? 'Skipped: ' + escapeHtml(skipped.join('; ')) + '<br>'
           : '') +
@@ -335,12 +364,168 @@
       );
       toast('Connection works.');
     } catch (error) {
-      showTestResult(escapeHtml(error.message || 'Connection failed.'), true);
+      showTestResult(card, escapeHtml(error.message || 'Connection failed.'), true);
     } finally {
       button.disabled = false;
       button.textContent = 'Test connection';
     }
   }
+
+  function openClientWebUI(card) {
+    const index = clientCards().indexOf(card);
+    const client = collectClient(card, index < 0 ? 0 : index);
+    const addresses = Config.clientAddresses(client);
+    if (!addresses.length) {
+      toast('Enter at least one valid WebUI address first.', 'error');
+      return;
+    }
+    chrome.tabs.create({ url: addresses[0] });
+  }
+
+  function addClientCard(client, index) {
+    const template = $('#client-template');
+    const card = template.content.firstElementChild.cloneNode(true);
+    card.setAttribute('data-client-id', client && client.id ? client.id : Config.newClientId());
+    $('[data-field="name"]', card).value = client ? client.name : '';
+    $('[data-field="serverUrls"]', card).value = client && client.serverUrls
+      ? client.serverUrls.join('\n')
+      : '';
+    $('[data-field="authMode"]', card).value = client && client.authMode ? client.authMode : 'api';
+    $('[data-field="apiKey"]', card).value = client ? client.apiKey || '' : '';
+    $('[data-field="username"]', card).value = client ? client.username || '' : '';
+    $('[data-field="password"]', card).value = client ? client.password || '' : '';
+    $('[data-field="autoMoveCompleted"]', card).checked = client ? client.autoMoveCompleted !== false : true;
+    $('[data-field="tags"]', card).value = client ? client.tags || '' : '';
+
+    renderStorages(card, client ? client.storages : Config.defaultClient('qbittorrent', index).storages);
+    renderRules(card, client ? client.folderRules : []);
+    updateDefaultOptions(card, client);
+    updateAuthFields(card);
+
+    $('[data-action="remove-client"]', card).addEventListener('click', function () {
+      if (clientCards().length <= 1) {
+        toast('Keep at least one qBittorrent client.', 'error');
+        return;
+      }
+      if (!window.confirm('Remove “' + clientName(card) + '”? Its settings will be deleted when you save.')) {
+        return;
+      }
+      card.remove();
+      updateSetupState(collect());
+      markDirty();
+    });
+
+    $('[data-action="add-storage"]', card).addEventListener('click', function () {
+      addStorageRow(card, { id: Config.newId(), name: '', category: '', savePath: '', movePath: '' });
+      updateDefaultOptions(card);
+      markDirty();
+      const rows = storageRows(card);
+      const last = rows[rows.length - 1];
+      if (last) $('[data-field="name"]', last).focus();
+    });
+
+    $('[data-action="add-rule"]', card).addEventListener('click', function () {
+      const row = addRuleRow(card, {
+        id: Config.newRuleId(),
+        match: 'category',
+        value: '',
+        savePath: '',
+        movePath: ''
+      });
+      markDirty();
+      $('[data-field="value"]', row).focus();
+    });
+
+    $('[data-action="test"]', card).addEventListener('click', function () {
+      testClient(card);
+    });
+    $('[data-action="open-webui"]', card).addEventListener('click', function () {
+      openClientWebUI(card);
+    });
+
+    $('[data-field="authMode"]', card).addEventListener('change', function () {
+      updateAuthFields(card);
+      markDirty();
+    });
+
+    $$('input, select, textarea', card).forEach(function (input) {
+      input.addEventListener('input', markDirty);
+      input.addEventListener('change', markDirty);
+    });
+
+    $('#client-list').appendChild(card);
+    return card;
+  }
+
+  function renderClients(clients) {
+    $('#client-list').innerHTML = '';
+    (clients || []).forEach(function (client, index) {
+      addClientCard(client, index);
+    });
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Form                                                               */
+  /* ------------------------------------------------------------------ */
+
+  function collectClient(card, index) {
+    return Config.normalizeClient({
+      id: card.getAttribute('data-client-id') || Config.newClientId(),
+      type: 'qbittorrent',
+      name: $('[data-field="name"]', card).value,
+      serverUrls: $('[data-field="serverUrls"]', card).value.split(/\r?\n/).map(function (value) {
+        return value.trim();
+      }).filter(Boolean),
+      authMode: $('[data-field="authMode"]', card).value,
+      apiKey: $('[data-field="apiKey"]', card).value,
+      username: $('[data-field="username"]', card).value,
+      password: $('[data-field="password"]', card).value,
+      storages: storageValues(card),
+      folderRules: ruleValues(card),
+      defaultMovieStorage: $('[data-field="defaultMovieStorage"]', card).value,
+      defaultTvStorage: $('[data-field="defaultTvStorage"]', card).value,
+      autoMoveCompleted: $('[data-field="autoMoveCompleted"]', card).checked,
+      tags: $('[data-field="tags"]', card).value
+    }, index);
+  }
+
+  function collect() {
+    const clients = clientCards().map(function (card, index) {
+      return collectClient(card, index);
+    });
+    return Config.normalizeSettings({
+      clients: clients,
+      lastClientId: current ? current.lastClientId : '',
+      askBeforeAdding: $('#ask-before-adding').checked,
+      addPaused: $('#add-paused').checked,
+      interceptDirectDownload: $('#intercept-direct').checked,
+      interceptAllSites: $('#intercept-all-sites').checked
+    });
+  }
+
+  function validate(settings) {
+    const multiple = settings.clients.length > 1;
+    for (const client of settings.clients) {
+      const problem = validateClient(client);
+      if (problem) return (multiple ? client.name + ': ' : '') + problem;
+    }
+    return '';
+  }
+
+  function fillForm(settings) {
+    $('#ask-before-adding').checked = settings.askBeforeAdding;
+    $('#intercept-direct').checked = settings.interceptDirectDownload;
+    $('#intercept-all-sites').checked = settings.interceptAllSites;
+    $('#add-paused').checked = settings.addPaused;
+
+    renderClients(settings.clients);
+    updatePathOptions();
+    updateSetupState(settings);
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Save + load                                                         */
+  /* ------------------------------------------------------------------ */
 
   async function save() {
     const settings = collect();
@@ -358,7 +543,6 @@
       if (!response.ok) throw new Error(response.error || 'Could not save settings.');
       current = response.settings;
       fillForm(current);
-      updatePathOptions();
       clearDirty();
       setStatus('Settings saved', 'saved');
       toast('Settings saved.');
@@ -400,6 +584,10 @@
     return Math.round(diff / 86400000) + 'd ago';
   }
 
+  function queueTarget(item) {
+    return (item.clientName ? item.clientName + ' · ' : '') + '→ ' + item.to;
+  }
+
   function renderQueue(pending, history) {
     $('#queue-status').textContent = pending.length
       ? pending.length + (pending.length === 1 ? ' torrent' : ' torrents') + ' waiting to be moved.'
@@ -415,7 +603,7 @@
       name.title = item.hash;
       const path = document.createElement('span');
       path.className = 'queue-path';
-      path.textContent = '→ ' + item.to;
+      path.textContent = queueTarget(item);
       li.appendChild(name);
       li.appendChild(path);
       if (item.lastError) {
@@ -442,7 +630,8 @@
       name.title = item.hash;
       const path = document.createElement('span');
       path.className = 'queue-path';
-      path.textContent = (item.ok ? 'Moved to ' : 'Failed: ') + (item.to || '') +
+      path.textContent = (item.clientName ? item.clientName + ' · ' : '') +
+        (item.ok ? 'Moved to ' : 'Failed: ') + (item.to || '') +
         ' · ' + relativeTime(item.at);
       if (item.error) path.title = item.error;
       li.appendChild(name);
@@ -489,40 +678,23 @@
   /* Wiring                                                              */
   /* ------------------------------------------------------------------ */
 
-  function openWebUI() {
-    const settings = collect();
-    const addresses = Config.serverAddresses(settings);
-    if (!addresses.length) {
-      toast('Enter at least one valid WebUI address first.', 'error');
-      return;
-    }
-    chrome.tabs.create({ url: addresses[0] });
-  }
-
   document.addEventListener('DOMContentLoaded', function () {
-    document.querySelectorAll('input[name="auth-mode"]').forEach(function (input) {
-      input.addEventListener('change', updateAuthFields);
-    });
-
-    document.querySelectorAll('input, select, textarea').forEach(function (input) {
+    $$('#ask-before-adding, #intercept-direct, #intercept-all-sites, #add-paused').forEach(function (input) {
       input.addEventListener('input', markDirty);
       input.addEventListener('change', markDirty);
     });
 
-    $('#test-connection').addEventListener('click', testConnection);
-    $('#open-webui').addEventListener('click', openWebUI);
-    $('#save').addEventListener('click', save);
-    $('#reload').addEventListener('click', load);
-
-    $('#add-storage').addEventListener('click', function () {
-      addStorageRow({ id: Config.newId(), name: '', category: '', savePath: '', movePath: '' });
-      updateDefaultOptions();
+    $('#add-client').addEventListener('click', function () {
+      const index = clientCards().length;
+      const client = Config.defaultClient('qbittorrent', index);
+      client.name = nextClientName();
+      const card = addClientCard(client, index);
       markDirty();
-      const rows = storageRows();
-      const last = rows[rows.length - 1];
-      if (last) $('[data-field="name"]', last).focus();
+      $('[data-field="name"]', card).focus();
     });
 
+    $('#save').addEventListener('click', save);
+    $('#reload').addEventListener('click', load);
     $('#check-moves').addEventListener('click', checkMoves);
 
     $('#clear-moves').addEventListener('click', async function () {
@@ -536,13 +708,6 @@
         refreshQueue();
       } catch (error) {
         toast(error.message || 'Could not clear the queue.', 'error');
-      }
-    });
-
-    $('#server-urls').addEventListener('keydown', function (event) {
-      if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
-        event.preventDefault();
-        testConnection();
       }
     });
 
