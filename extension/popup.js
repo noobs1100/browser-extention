@@ -66,11 +66,14 @@
 
       li.appendChild(main);
 
-      const state = document.createElement('span');
-      state.className = 'client-state' + (client.configured ? ' is-ready' : '');
-      state.textContent = client.configured ? 'Ready' : 'Setup';
-      li.appendChild(state);
-
+      if (client.configured && client.activeServer) {
+        const open = document.createElement('button');
+        open.className = 'btn';
+        open.textContent = 'Open';
+        open.setAttribute('aria-label', 'Open ' + client.name);
+        open.addEventListener('click', () => openTab(client.activeServer));
+        li.appendChild(open);
+      }
       list.appendChild(li);
     });
   }
@@ -90,31 +93,21 @@
         : (settings.clients || []);
       const configuredClients = clients.filter(function (client) { return client.configured; });
 
-      pill.textContent = configured ? 'Ready' : 'Setup needed';
+      pill.textContent = configured ? 'Configured' : 'Setup needed';
       pill.classList.toggle('is-ready', configured);
       pill.classList.toggle('is-warn', !configured);
 
       renderClients(clients);
 
-      const openServer = document.getElementById('open-server');
-      const activeServer = response.activeServer || (configuredClients[0] && configuredClients[0].activeServer) || '';
-      openServer.disabled = !activeServer;
-      if (activeServer) {
-        openServer.addEventListener('click', function () {
-          openTab(activeServer);
-        });
-      }
-
-      document.getElementById('open-options').addEventListener('click', openOptions);
-      document.getElementById('hint-options').addEventListener('click', openOptions);
-      document.getElementById('open-site').addEventListener('click', function () {
-        openTab('https://watchsomuch.to/');
-      });
-
       document.getElementById('setup-hint').hidden = configured;
-      document.getElementById('ask-note').textContent = configured && !settings.askBeforeAdding
-        ? 'Magnet clicks are added immediately to the last used client with your default folders.'
-        : 'Click a magnet link on WatchSoMuch to choose a client, folder and add it.';
+      document.querySelector('.queue').hidden = !configured && !pending.length;
+      const note = document.getElementById('ask-note');
+      note.hidden = !configured;
+      note.textContent = settings.askBeforeAdding
+        ? 'Tap a magnet link to review the folder before adding.'
+        : configuredClients.length > 1
+          ? 'Tap a magnet link, then choose a server to add with its defaults.'
+          : 'Magnet links are added immediately using your default folders.';
 
       const count = document.getElementById('queue-count');
       count.textContent = String(pending.length);
@@ -158,5 +151,9 @@
     }
   }
 
-  document.addEventListener('DOMContentLoaded', load);
+  document.addEventListener('DOMContentLoaded', function () {
+    document.getElementById('open-options').addEventListener('click', openOptions);
+    document.getElementById('open-site').addEventListener('click', () => openTab('https://watchsomuch.to/'));
+    load();
+  });
 })();

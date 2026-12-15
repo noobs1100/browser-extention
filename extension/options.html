@@ -15,30 +15,32 @@
         </div>
         <div>
           <h1>Magnet to qBittorrent</h1>
-          <p>WatchSoMuch magnet links, straight to your servers.</p>
+          <p>Extension settings</p>
         </div>
       </div>
       <span class="state-pill" id="setup-state">Loading…</span>
     </header>
 
+    <nav aria-label="Settings sections">
+      <button type="button" data-page="connection" aria-pressed="true">Connection</button>
+      <button type="button" data-page="folders">Folders</button>
+      <button type="button" data-page="behavior">Behavior</button>
+      <button type="button" data-page="queue">Queue</button>
+    </nav>
     <main>
-      <section class="card" aria-labelledby="clients-title">
-        <div class="card-head">
-          <div>
-            <h2 id="clients-title">qBittorrent clients</h2>
-            <p>Add each qBittorrent server you want to send torrents to. When you click a magnet, the extension asks which client to use.</p>
-          </div>
+      <section class="card" id="servers" aria-label="Server settings">
+        <div class="server-tools">
+          <select id="client-picker" aria-label="Edit server"></select>
+          <button type="button" class="btn" id="add-client">+ Add server</button>
         </div>
-
         <div class="client-list" id="client-list"></div>
-        <button type="button" class="btn btn-quiet add-client" id="add-client">+ Add qBittorrent client</button>
       </section>
 
-      <section class="card" aria-labelledby="behavior-title">
+      <section class="card" id="behavior" hidden aria-labelledby="behavior-title">
         <div class="card-head">
           <div>
-            <h2 id="behavior-title">Behaviour</h2>
-            <p>Fine-tune what happens when you click a download button.</p>
+            <h2 id="behavior-title">Magnet links</h2>
+            <p>These choices apply to all servers.</p>
           </div>
         </div>
 
@@ -46,7 +48,7 @@
           <input type="checkbox" id="ask-before-adding">
           <span>
             <strong>Ask before adding</strong>
-            <small>Show the client, folder and category dialog every time. Turn this off to add with the defaults immediately after choosing a client.</small>
+            <small>Review folders before sending. With multiple servers, you’ll always choose one first.</small>
           </span>
         </label>
         <label class="check">
@@ -60,7 +62,7 @@
           <input type="checkbox" id="intercept-all-sites">
           <span>
             <strong>Also catch magnet links on other websites</strong>
-            <small>Show the same dialog for magnet links outside WatchSoMuch. Off by default; the direct-download buttons above stay WatchSoMuch-only.</small>
+            <small>Handle magnet links on any site. Direct downloads stay unchanged outside WatchSoMuch.</small>
           </span>
         </label>
         <label class="check">
@@ -72,7 +74,7 @@
         </label>
       </section>
 
-      <section class="card" aria-labelledby="diag-title">
+      <section class="card" id="queue" hidden aria-labelledby="diag-title">
         <div class="card-head">
           <div>
             <h2 id="diag-title">Finished-download queue</h2>
@@ -93,34 +95,34 @@
     </main>
 
     <footer class="savebar">
-      <span class="save-status" id="save-status">Loading settings…</span>
+      <span class="save-status" id="save-status" role="status">Loading settings…</span>
       <div class="save-actions">
-        <button type="button" class="btn" id="reload">Discard changes</button>
-        <button type="button" class="btn btn-primary" id="save">Save settings</button>
+        <button type="button" class="btn" id="reload" disabled>Discard</button>
+        <button type="button" class="btn btn-primary" id="save" disabled>Save settings</button>
       </div>
     </footer>
   </div>
 
   <template id="client-template">
     <div class="client-card">
-      <div class="client-head">
-        <span class="client-badge">qBittorrent</span>
+      <div class="client-head" data-panel="connection">
+        <span class="label">Server name</span>
         <input class="client-name" data-field="name" type="text" placeholder="Client name" aria-label="Client name" spellcheck="false">
         <button type="button" class="icon-btn" data-action="remove-client" title="Remove this client" aria-label="Remove this client">×</button>
       </div>
 
-      <div class="client-body">
+      <div class="client-body" data-panel="connection">
         <label class="field">
           <span class="label">WebUI addresses</span>
-          <textarea data-field="serverUrls" rows="3" inputmode="url" autocomplete="url" spellcheck="false"
-                    placeholder="http://192.168.1.10:8080&#10;http://100.64.0.5:8080"></textarea>
-          <span class="hint">One address per line, tried in order. Include <code>http://</code> or <code>https://</code> and the port. Add a second address (VPN, Tailscale, or hostname) and it is used automatically when the first one cannot be reached. All addresses must point to the same qBittorrent server.</span>
+          <textarea data-field="serverUrls" rows="2" autocapitalize="none" autocorrect="off" inputmode="url" autocomplete="url" spellcheck="false"
+                    placeholder="http://192.168.1.10:8080"></textarea>
+          <span class="hint">One address per line. Add backup addresses only for this same server.</span>
         </label>
 
         <label class="field">
           <span class="label">Authentication</span>
           <select data-field="authMode" class="input-select">
-            <option value="api">API key (recommended)</option>
+            <option value="api">API key</option>
             <option value="password">Username &amp; password</option>
             <option value="none">No authentication</option>
           </select>
@@ -130,7 +132,7 @@
           <label class="field">
             <span class="label">API key</span>
             <input data-field="apiKey" type="password" autocomplete="off" spellcheck="false" placeholder="qbt_…">
-            <span class="hint">In qBittorrent open <strong>Options → WebUI → API keys</strong> and create a key. The key is stored only in this browser profile.</span>
+            <span class="hint">Create a key in Options → WebUI → API keys. If unavailable, choose username and password above.</span>
           </label>
         </div>
 
@@ -156,37 +158,21 @@
           <button type="button" class="btn" data-action="test">Test connection</button>
           <button type="button" class="btn btn-quiet" data-action="open-webui">Open WebUI</button>
         </div>
-        <div class="result" data-role="test-result" hidden></div>
+        <div class="result" data-role="test-result" role="status" hidden></div>
 
+      </div>
+      <div class="client-body" data-panel="folders" hidden>
         <div class="client-subhead">
-          <div>
-            <h3>Storage locations</h3>
-            <p>Each location is a folder this client can write to. A category is created automatically if it does not exist.</p>
-          </div>
+          <h3>Storage locations</h3>
+          <p>Use folders on your server, such as <code>/media/Movies</code>. Leave both paths blank to use qBittorrent’s defaults. Missing categories are created automatically.</p>
         </div>
-
         <div class="storage-list" data-role="storage-list"></div>
         <button type="button" class="btn btn-quiet add-storage" data-action="add-storage">+ Add storage location</button>
-
-        <div class="callout">
-          <strong>Paths are on the qBittorrent machine, not this device.</strong>
-          Use absolute paths such as <code>/mnt/media/Movies</code> or <code>D:\Media\TV</code>. If “Move finished to” is set, the extension asks qBittorrent to move the torrent there once it finishes downloading.
-        </div>
-
-        <div class="client-subhead">
-          <div>
-            <h3>Category and tag folders</h3>
-            <p>Optional. When the add dialog uses a matching category or tag, its download and finished folders replace the storage location’s folders.</p>
-          </div>
-        </div>
-
-        <div class="rule-list" data-role="rule-list"></div>
-        <button type="button" class="btn btn-quiet add-storage" data-action="add-rule">+ Add folder rule</button>
 
         <div class="client-subhead">
           <div>
             <h3>Defaults</h3>
-            <p>The dialog preselects these locations based on what WatchSoMuch page you are on.</p>
+            <p>Choose a location for each detected type.</p>
           </div>
         </div>
 
@@ -205,10 +191,16 @@
           <input type="checkbox" data-field="autoMoveCompleted">
           <span>
             <strong>Move finished downloads</strong>
-            <small>Move completed torrents to their storage location’s “Move finished to” folder. Checks run about once a minute while the browser is open, and whenever you open a WatchSoMuch page or these settings.</small>
+            <small>Use “Move finished to” for new torrents. The browser must be running to check for completion.</small>
           </span>
         </label>
 
+        <details class="rules">
+          <summary>Category and tag folders <span data-role="rule-count"></span></summary>
+          <p class="hint">Override either folder for a category or tag. Blank fields keep the location’s folders. A category takes priority over tags.</p>
+          <div class="rule-list" data-role="rule-list"></div>
+          <button type="button" class="btn btn-quiet add-storage" data-action="add-rule">+ Add folder rule</button>
+        </details>
         <label class="field tags-field">
           <span class="label">qBittorrent tags <span class="hint">(optional)</span></span>
           <input data-field="tags" type="text" spellcheck="false" placeholder="watchsomuch">
@@ -221,21 +213,22 @@
   <template id="storage-template">
     <div class="storage-row">
       <div class="storage-head">
+        <span class="label">Name</span>
         <input class="storage-name" data-field="name" type="text" placeholder="Storage name" aria-label="Storage name" spellcheck="false">
         <button type="button" class="icon-btn" data-action="remove" title="Remove this location" aria-label="Remove this location">×</button>
       </div>
       <div class="storage-grid">
         <label class="field">
           <span class="label">Category</span>
-          <input data-field="category" type="text" list="category-options" placeholder="movies" autocomplete="off" spellcheck="false">
+          <input data-field="category" type="text" autocapitalize="none" autocorrect="off" list="category-options" placeholder="movies" autocomplete="off" spellcheck="false">
         </label>
         <label class="field">
           <span class="label">Save files to</span>
-          <input data-field="savePath" type="text" list="path-options" placeholder="qBittorrent default folder" autocomplete="off" spellcheck="false">
+          <input data-field="savePath" type="text" autocapitalize="none" autocorrect="off" list="path-options" placeholder="qBittorrent default folder" autocomplete="off" spellcheck="false">
         </label>
         <label class="field">
           <span class="label">Move finished to</span>
-          <input data-field="movePath" type="text" list="path-options" placeholder="Leave blank to keep in place" autocomplete="off" spellcheck="false">
+          <input data-field="movePath" type="text" autocapitalize="none" autocorrect="off" list="path-options" placeholder="Leave blank to keep in place" autocomplete="off" spellcheck="false">
         </label>
       </div>
     </div>
@@ -248,17 +241,17 @@
           <option value="category">Category</option>
           <option value="tag">Tag</option>
         </select>
-        <input data-field="value" class="rule-value" type="text" list="category-options" placeholder="movies" aria-label="Category or tag name" autocomplete="off" spellcheck="false">
+        <input data-field="value" class="rule-value" type="text" autocapitalize="none" autocorrect="off" list="category-options" placeholder="movies" aria-label="Category or tag name" autocomplete="off" spellcheck="false">
         <button type="button" class="icon-btn" data-action="remove-rule" title="Remove this rule" aria-label="Remove this rule">×</button>
       </div>
       <div class="rule-grid">
         <label class="field">
           <span class="label">Save files to</span>
-          <input data-field="savePath" type="text" list="path-options" placeholder="Storage location’s folder" autocomplete="off" spellcheck="false">
+          <input data-field="savePath" type="text" autocapitalize="none" autocorrect="off" list="path-options" placeholder="Storage location’s folder" autocomplete="off" spellcheck="false">
         </label>
         <label class="field">
           <span class="label">Move finished to</span>
-          <input data-field="movePath" type="text" list="path-options" placeholder="Storage location’s folder" autocomplete="off" spellcheck="false">
+          <input data-field="movePath" type="text" autocapitalize="none" autocorrect="off" list="path-options" placeholder="Storage location’s folder" autocomplete="off" spellcheck="false">
         </label>
       </div>
     </div>

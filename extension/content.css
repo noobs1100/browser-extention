@@ -135,7 +135,7 @@
   padding: 0;
   border: 0;
   color: var(--wsm2qb-fg);
-  font: 600 17px/1.3 inherit;
+  font: 600 17px/1.3 system-ui, sans-serif;
   letter-spacing: -0.01em;
 }
 
@@ -143,7 +143,7 @@
   margin: 2px 0 0;
   padding: 0;
   color: var(--wsm2qb-muted);
-  font: 400 12px/1.4 inherit;
+  font: 400 12px/1.4 system-ui, sans-serif;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -162,7 +162,7 @@
   border-radius: 10px;
   background: transparent;
   color: var(--wsm2qb-muted);
-  font: 400 24px/1 inherit;
+  font: 400 24px/1 system-ui, sans-serif;
   cursor: pointer;
   transition: background 120ms ease, color 120ms ease;
 }
@@ -188,7 +188,7 @@
 
 #wsm2qb-root .wsm2qb-file-name {
   color: var(--wsm2qb-fg);
-  font: 600 13.5px/1.45 inherit;
+  font: 600 13.5px/1.45 system-ui, sans-serif;
   overflow-wrap: anywhere;
 }
 
@@ -216,7 +216,7 @@
   border-radius: 12px;
   background: var(--wsm2qb-soft);
   color: var(--wsm2qb-fg);
-  font: 400 13px/1.5 inherit;
+  font: 400 13px/1.5 system-ui, sans-serif;
 }
 
 #wsm2qb-root .wsm2qb-clients {
@@ -262,7 +262,7 @@
 
 #wsm2qb-root .wsm2qb-client-name {
   color: var(--wsm2qb-fg);
-  font: 600 13.5px/1.35 inherit;
+  font: 600 13.5px/1.35 system-ui, sans-serif;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -270,7 +270,7 @@
 
 #wsm2qb-root .wsm2qb-client-meta {
   color: var(--wsm2qb-muted);
-  font: 400 11.5px/1.4 inherit;
+  font: 400 11.5px/1.4 system-ui, sans-serif;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -279,7 +279,7 @@
 #wsm2qb-root .wsm2qb-client-go {
   flex: 0 0 auto;
   color: var(--wsm2qb-primary);
-  font: 600 16px/1 inherit;
+  font: 600 16px/1 system-ui, sans-serif;
 }
 
 #wsm2qb-root .wsm2qb-field {
@@ -291,7 +291,7 @@
   display: block;
   margin: 0 0 6px;
   color: var(--wsm2qb-fg);
-  font: 600 12px/1.4 inherit;
+  font: 600 12px/1.4 system-ui, sans-serif;
 }
 
 #wsm2qb-root .wsm2qb-hint {
@@ -310,7 +310,7 @@
   outline: none;
   background: var(--wsm2qb-input);
   color: var(--wsm2qb-fg);
-  font: 400 13px/1.4 inherit;
+  font: 400 13px/1.4 system-ui, sans-serif;
   box-shadow: none;
   transition: border-color 120ms ease, box-shadow 120ms ease;
 }
@@ -348,7 +348,7 @@
   border-radius: 7px;
   background: transparent;
   color: var(--wsm2qb-muted);
-  font: 600 12.5px/1 inherit;
+  font: 600 12.5px/1 system-ui, sans-serif;
   cursor: pointer;
   transition: background 120ms ease, color 120ms ease, box-shadow 120ms ease;
 }
@@ -365,7 +365,7 @@
   gap: 9px;
   margin: 2px 0 4px;
   color: var(--wsm2qb-fg);
-  font: 400 13px/1.4 inherit;
+  font: 400 13px/1.4 system-ui, sans-serif;
   cursor: pointer;
 }
 
@@ -383,7 +383,7 @@
   border: 1px dashed var(--wsm2qb-line);
   border-radius: 10px;
   color: var(--wsm2qb-muted);
-  font: 400 12px/1.5 inherit;
+  font: 400 12px/1.5 system-ui, sans-serif;
   overflow-wrap: anywhere;
 }
 
@@ -394,7 +394,7 @@
   border-radius: 10px;
   background: var(--wsm2qb-danger-soft);
   color: var(--wsm2qb-danger);
-  font: 400 12.5px/1.5 inherit;
+  font: 400 12.5px/1.5 system-ui, sans-serif;
   overflow-wrap: anywhere;
 }
 
@@ -404,7 +404,7 @@
   border: 0;
   background: transparent;
   color: var(--wsm2qb-danger);
-  font: 600 12.5px/1.4 inherit;
+  font: 600 12.5px/1.4 system-ui, sans-serif;
   text-decoration: underline;
   cursor: pointer;
 }
@@ -428,7 +428,7 @@
   padding: 0 16px;
   border: 1px solid transparent;
   border-radius: 10px;
-  font: 600 13px/1 inherit;
+  font: 600 13px/1 system-ui, sans-serif;
   cursor: pointer;
   transition: background 120ms ease, border-color 120ms ease, color 120ms ease, transform 80ms ease;
 }
@@ -489,18 +489,18 @@
   border-radius: 50%;
   background: var(--wsm2qb-success-soft);
   color: var(--wsm2qb-success);
-  font: 700 20px/1 inherit;
+  font: 700 20px/1 system-ui, sans-serif;
 }
 
 #wsm2qb-root .wsm2qb-success-title {
   color: var(--wsm2qb-fg);
-  font: 600 15px/1.3 inherit;
+  font: 600 15px/1.3 system-ui, sans-serif;
 }
 
 #wsm2qb-root .wsm2qb-success-sub {
   margin-top: 2px;
   color: var(--wsm2qb-muted);
-  font: 400 12.5px/1.4 inherit;
+  font: 400 12.5px/1.4 system-ui, sans-serif;
   overflow-wrap: anywhere;
 }
 
@@ -525,14 +525,14 @@
 #wsm2qb-root .wsm2qb-summary span {
   flex: 0 0 78px;
   color: var(--wsm2qb-muted);
-  font: 400 12px/1.4 inherit;
+  font: 400 12px/1.4 system-ui, sans-serif;
 }
 
 #wsm2qb-root .wsm2qb-summary strong {
   flex: 1 1 auto;
   min-width: 0;
   color: var(--wsm2qb-fg);
-  font: 500 12.5px/1.45 inherit;
+  font: 500 12.5px/1.45 system-ui, sans-serif;
   overflow-wrap: anywhere;
 }
 
@@ -552,7 +552,7 @@
   background: var(--wsm2qb-bg);
   color: var(--wsm2qb-fg);
   box-shadow: var(--wsm2qb-shadow);
-  font: 400 13px/1.45 inherit;
+  font: 400 13px/1.45 system-ui, sans-serif;
   pointer-events: auto;
   opacity: 0;
   transform: translate(-50%, 10px);
@@ -607,4 +607,19 @@
     padding-left: 16px;
     padding-right: 16px;
   }
+}
+
+#wsm2qb-root .wsm2qb-extra summary {
+  color: var(--wsm2qb-fg);
+  font: 600 13px/1.4 system-ui, sans-serif;
+  cursor: pointer;
+  padding: 12px 0;
+  border-top: 1px solid var(--wsm2qb-line);
+}
+#wsm2qb-root .wsm2qb-foot { flex-wrap: wrap; flex-shrink: 0; }
+#wsm2qb-root .wsm2qb-btn, #wsm2qb-root .wsm2qb-segment button { min-height: 44px; }
+@media (max-width: 520px) {
+  #wsm2qb-root .wsm2qb-input { font-size: 16px; height: 44px; }
+  #wsm2qb-root .wsm2qb-foot .wsm2qb-btn { flex: 1; min-width: 0; padding: 0 6px; }
+  #wsm2qb-root .wsm2qb-foot:has([data-action="back"]) [data-action="close"] { display: none; }
 }

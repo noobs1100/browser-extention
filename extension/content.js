@@ -151,6 +151,9 @@
     const target = eventElement(event);
     if (!target) return null;
 
+    if (cachedSettings && cachedSettings.interceptDirectDownload === false && isWatchSoMuchSite() &&
+        target.closest('#btnDownloadDirect, #btnDownloadTorrent, .download-direct')) return null;
+
     const anchor = target.closest('a[href]');
     if (anchor) {
       const href = magnetValue(anchor.getAttribute('href'));
@@ -309,21 +312,15 @@
     if (modal.__wsm2qbKeydown) {
       document.removeEventListener('keydown', modal.__wsm2qbKeydown, true);
     }
+    const previous = modal.previousFocus;
     modal.remove();
     modal = null;
-    busy = false;
+    if (previous && previous.isConnected) previous.focus({ preventScroll: true });
   }
 
   function fileBlock(details) {
     return '<div class="wsm2qb-file">' +
       '<div class="wsm2qb-file-name" data-role="name">' + escapeHtml(details.name) + '</div>' +
-      '<div class="wsm2qb-file-meta">' +
-        (details.parsed.infoHash
-          ? '<span class="wsm2qb-chip" title="' + escapeHtml(details.parsed.infoHash) + '">' +
-            escapeHtml(details.parsed.infoHash.slice(0, 10)) + '…</span>'
-          : '') +
-        '<span class="wsm2qb-chip">WatchSoMuch</span>' +
-      '</div>' +
     '</div>';
   }
 
@@ -333,6 +330,7 @@
     const host = ensureRoot();
 
     modal = document.createElement('div');
+    modal.previousFocus = document.activeElement;
     modal.className = 'wsm2qb-overlay';
     modal.innerHTML =
       '<div class="wsm2qb-dialog" role="dialog" aria-modal="true" aria-labelledby="wsm2qb-heading">' +
@@ -367,7 +365,7 @@
       }
       if (event.key !== 'Tab' || !modal) return;
       const focusable = modal.querySelectorAll(
-        'button:not([disabled]), input:not([disabled]), select:not([disabled]), [href], [tabindex]:not([tabindex="-1"])'
+        'button:not([disabled]), summary, input:not([disabled]), select:not([disabled]), [href], [tabindex]:not([tabindex="-1"])'
       );
       if (!focusable.length) return;
       const first = focusable[0];
@@ -404,9 +402,9 @@
   function openSetupModal(details) {
     const shell = openShell({
       title: 'Set up qBittorrent',
-      subtitle: 'No client is configured yet',
+      subtitle: 'Connect your server first',
       body: fileBlock(details) +
-        '<div class="wsm2qb-notice">Add a qBittorrent client and at least one storage location in the extension settings. The button below opens them.</div>',
+        '<div class="wsm2qb-notice">Enter your WebUI address and sign-in details, then save. You can set folders later.</div>',
       foot:
         '<button type="button" class="wsm2qb-btn wsm2qb-btn-ghost" data-action="close">Cancel</button>' +
         '<button type="button" class="wsm2qb-btn wsm2qb-btn-primary" data-action="setup">Open settings</button>'
@@ -439,10 +437,9 @@
     }).join('');
 
     const shell = openShell({
-      title: 'Choose a qBittorrent client',
-      subtitle: details.name,
+      title: 'Choose a server',
+      subtitle: details.settings.askBeforeAdding ? 'Choose a server to review folders.' : 'Tap a server to add immediately.',
       body: fileBlock(details) +
-        '<div class="wsm2qb-label">Send this torrent to</div>' +
         '<div class="wsm2qb-clients">' + buttons + '</div>',
       foot: '<button type="button" class="wsm2qb-btn wsm2qb-btn-ghost" data-action="close">Cancel</button>'
     });
@@ -460,7 +457,8 @@
       });
     });
 
-    const first = shell.body.querySelector('[data-client-id]');
+    const choices = Array.from(shell.body.querySelectorAll('[data-client-id]'));
+    const first = choices.find(button => button.dataset.clientId === details.settings.lastClientId) || choices[0];
     setTimeout(function () {
       if (first && document.contains(first)) first.focus();
     }, 30);
@@ -511,6 +509,7 @@
           '<input class="wsm2qb-input" data-role="path" list="wsm2qb-paths" autocomplete="off" spellcheck="false" placeholder="Use qBittorrent default folder">' +
           '<datalist id="wsm2qb-paths">' + pathOptions + '</datalist>' +
         '</label>' +
+        '<details class="wsm2qb-extra"><summary>Category and tags</summary>' +
         '<label class="wsm2qb-field">' +
           '<span class="wsm2qb-label">Category <span class="wsm2qb-hint">(optional)</span></span>' +
           '<input class="wsm2qb-input" data-role="category" list="wsm2qb-categories" autocomplete="off" spellcheck="false" placeholder="No category">' +
@@ -520,16 +519,17 @@
           '<span class="wsm2qb-label">Tags <span class="wsm2qb-hint">(optional)</span></span>' +
           '<input class="wsm2qb-input" data-role="tags" autocomplete="off" spellcheck="false" placeholder="watchsomuch">' +
         '</label>' +
+        '</details>' +
         '<div class="wsm2qb-move-note" data-role="rule-note" hidden></div>' +
         '<label class="wsm2qb-check">' +
           '<input type="checkbox" data-role="paused">' +
           '<span>Add paused</span>' +
         '</label>' +
         '<div class="wsm2qb-move-note" data-role="move-note" hidden></div>' +
-        '<div class="wsm2qb-error" data-role="error" hidden></div>',
+        '<div class="wsm2qb-error" role="alert" data-role="error" hidden></div>',
       foot:
         (canChangeClient
-          ? '<button type="button" class="wsm2qb-btn wsm2qb-btn-ghost" data-action="back">Change client</button>'
+          ? '<button type="button" class="wsm2qb-btn wsm2qb-btn-ghost" data-action="back">Change server</button>'
           : '') +
         '<button type="button" class="wsm2qb-btn wsm2qb-btn-ghost" data-action="close">Cancel</button>' +
         '<button type="button" class="wsm2qb-btn wsm2qb-btn-primary" data-action="submit">Add torrent</button>'
@@ -556,7 +556,6 @@
     pausedEl.checked = !!details.settings.addPaused;
 
     let selectedType = details.type;
-    let appliedRuleId = '';
     let pathTouched = false;
 
     function activeRule() {
@@ -569,7 +568,7 @@
       const movePath = (rule && rule.movePath) || (current && current.movePath);
       if (movePath && client.autoMoveCompleted) {
         moveNote.hidden = false;
-        moveNote.textContent = 'When the download finishes, qBittorrent will move it to ' + movePath + '.';
+        moveNote.textContent = 'After completion → ' + movePath;
       } else {
         moveNote.hidden = true;
         moveNote.textContent = '';
@@ -578,34 +577,15 @@
 
     function refreshRuleNote() {
       const rule = activeRule();
-      const parts = [];
-      if (rule) {
-        if (rule.savePath) parts.push('downloads → ' + rule.savePath);
-        if (rule.movePath) parts.push('finished → ' + rule.movePath);
-      }
-      if (!rule || !parts.length) {
-        ruleNote.hidden = true;
-        ruleNote.textContent = '';
-        return;
-      }
-      ruleNote.hidden = false;
-      ruleNote.textContent = 'Folder rule for ' + rule.match + ' “' + rule.value + '”: ' + parts.join(', ') + '.';
+      const applies = rule && ((!pathTouched && rule.savePath) || (client.autoMoveCompleted && rule.movePath));
+      ruleNote.hidden = !applies;
+      ruleNote.textContent = applies ? 'Using ' + rule.match + ' rule “' + rule.value + '”' : '';
     }
 
-    /* Category/tag folder rules replace the storage location's save folder. */
     function applyRulePaths() {
       const rule = activeRule();
       const current = Config.storageByIdInClient(client, storageEl.value);
-      if (rule && rule.savePath) {
-        pathEl.value = rule.savePath;
-        appliedRuleId = rule.id;
-        pathTouched = false;
-      } else if (appliedRuleId && !pathTouched) {
-        pathEl.value = current ? current.savePath || '' : '';
-        appliedRuleId = '';
-      } else if (!rule) {
-        appliedRuleId = '';
-      }
+      if (!pathTouched) pathEl.value = (rule && rule.savePath) || (current && current.savePath) || '';
       refreshRuleNote();
       refreshMoveNote();
     }
@@ -624,13 +604,12 @@
         categoryEl.value = next.category || '';
       }
       pathTouched = false;
-      appliedRuleId = '';
       applyRulePaths();
     }
 
     typeButtons.forEach(function (button) {
       button.addEventListener('click', function () {
-        selectType(button.getAttribute('data-type'));
+        if (selectedType !== button.dataset.type) selectType(button.dataset.type);
       });
     });
 
@@ -640,12 +619,12 @@
       pathEl.value = current.savePath || '';
       categoryEl.value = current.category || '';
       pathTouched = false;
-      appliedRuleId = '';
       applyRulePaths();
     });
 
     pathEl.addEventListener('input', function () {
       pathTouched = true;
+      refreshRuleNote();
     });
 
     categoryEl.addEventListener('input', applyRulePaths);
@@ -664,7 +643,7 @@
     function showError(message) {
       errorEl.hidden = false;
       errorEl.textContent = message;
-      busy = false;
+      errorEl.scrollIntoView({ block: 'nearest' });
       submitBtn.disabled = false;
       submitBtn.textContent = 'Add torrent';
     }
@@ -693,6 +672,7 @@
           }
         });
         if (!response.ok) throw new Error(response.error || 'qBittorrent refused the torrent.');
+        busy = false;
         if (shell.token !== modalToken || !modal) {
           showToast(
             'Added “' + details.name + '” to ' + client.name +
@@ -704,6 +684,7 @@
         }
         showSuccess(details, response, selectedType, client);
       } catch (error) {
+        busy = false;
         if (shell.token !== modalToken || !modal) {
           showToast(error.message || 'Could not add the torrent.', 'error', 9000);
           return;
@@ -726,7 +707,7 @@
 
     // Load category names without blocking the dialog.
     send({ type: 'wsm:categories', clientId: client.id }).then(function (response) {
-      if (!response || !response.ok || !modal) return;
+      if (!response || !response.ok || !modal || shell.token !== modalToken) return;
       const list = modal.querySelector('#wsm2qb-categories');
       if (!list) return;
       list.innerHTML = (response.categories || []).map(function (item) {
@@ -781,7 +762,8 @@
       '<button type="button" class="wsm2qb-btn wsm2qb-btn-ghost" data-action="close">Close</button>' +
       '<button type="button" class="wsm2qb-btn wsm2qb-btn-primary" data-action="open">Open qBittorrent</button>';
 
-    modal.querySelectorAll('[data-action="close"]').forEach(function (button) {
+    footer.querySelector('[data-action="close"]').focus();
+    footer.querySelectorAll('[data-action="close"]').forEach(function (button) {
       button.addEventListener('click', function () {
         if (modal && modal.__wsm2qbClose) modal.__wsm2qbClose();
         else closeModal();

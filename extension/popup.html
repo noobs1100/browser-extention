@@ -23,18 +23,17 @@
   <main>
     <section class="server">
       <div class="section-head">
-        <h2>qBittorrent clients</h2>
+        <h2>Servers</h2>
       </div>
       <ul class="client-list" id="client-list"></ul>
       <div class="server-actions">
-        <button type="button" class="btn btn-primary" id="open-server">Open qBittorrent</button>
-        <button type="button" class="btn" id="open-options">Settings</button>
+        <button type="button" class="btn btn-primary" id="open-options">Settings</button>
       </div>
     </section>
 
     <section class="queue">
       <div class="section-head">
-        <h2>Finished-download queue</h2>
+        <h2>Pending moves</h2>
         <span class="count" id="queue-count">0</span>
       </div>
       <ul id="queue-list"></ul>
@@ -43,8 +42,8 @@
 
     <section class="hint-box" id="setup-hint" hidden>
       <strong>Finish setting up.</strong>
-      Add your qBittorrent server, API key and storage folders to start using magnet links.
-      <button type="button" class="link" id="hint-options">Open settings</button>
+      Enter your WebUI address and sign-in details in Settings. You can choose folders later.
+
     </section>
 
     <p class="note" id="ask-note">Click a magnet link on WatchSoMuch to choose a folder and add it.</p>
@@ -52,7 +51,7 @@
 
   <footer class="foot">
     <button type="button" class="link" id="open-site">Open WatchSoMuch</button>
-    <span id="version">v1.3.0</span>
+    <span id="version">v1.4.0</span>
   </footer>
 
   <script src="lib/config.js"></script>

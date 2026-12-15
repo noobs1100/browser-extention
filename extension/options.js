@@ -11,7 +11,35 @@
 
   let current = null;
   let dirty = false;
-  let defaultSavePath = '';
+  let page = 'connection';
+  let selectedId = '';
+  let revision = 0;
+
+  function showPage(next, id) {
+    page = next;
+    const cards = clientCards();
+    const selected = cards.find(card => card.dataset.clientId === (id || selectedId)) || cards[0];
+    selectedId = selected ? selected.dataset.clientId : '';
+    const picker = $('#client-picker');
+    picker.replaceChildren();
+    cards.forEach(function (card) {
+      picker.add(new Option(clientName(card), card.dataset.clientId));
+      card.hidden = card !== selected;
+      $('[data-action="remove-client"]', card).hidden = cards.length === 1;
+      $$('[data-panel]', card).forEach(panel => { panel.hidden = panel.dataset.panel !== page; });
+    });
+    picker.value = selectedId;
+    picker.hidden = cards.length < 2 && page === 'connection';
+    picker.disabled = cards.length < 2;
+    $('#add-client').hidden = page !== 'connection';
+    $('#servers').hidden = page !== 'connection' && page !== 'folders';
+    $('#behavior').hidden = page !== 'behavior';
+    $('#queue').hidden = page !== 'queue';
+    $$('[data-page]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.page === page)));
+    if (page === 'queue') refreshQueue();
+    updatePathOptions();
+    setCategoryOptions(selected && selected.categories);
+  }
 
   function send(message) {
     return new Promise(function (resolve, reject) {
@@ -53,12 +81,17 @@
   function markDirty() {
     if (!current) return;
     dirty = true;
+    revision += 1;
+    $('#reload').disabled = saving;
+    $('#save').disabled = saving;
     setStatus('Unsaved changes', 'dirty');
     updateSetupState(collect());
   }
 
   function clearDirty() {
     dirty = false;
+    $('#reload').disabled = true;
+    $('#save').disabled = true;
   }
 
   let toastTimer = null;
@@ -79,7 +112,7 @@
     pill.classList.remove('is-ready', 'is-warn');
     const configured = Config.configuredClients(settings);
     if (configured.length) {
-      pill.textContent = configured.length === 1 ? 'Ready' : configured.length + ' clients ready';
+      pill.textContent = configured.length === settings.clients.length ? 'Configured' : configured.length + ' of ' + settings.clients.length + ' configured';
       pill.classList.add('is-ready');
       return;
     }
@@ -166,8 +199,9 @@
   function updatePathOptions() {
     const list = $('#path-options');
     const values = new Set();
-    if (defaultSavePath) values.add(defaultSavePath);
     clientCards().forEach(function (card) {
+      if (card.dataset.clientId !== selectedId) return;
+      if (card.defaultSavePath) values.add(card.defaultSavePath);
       storageValues(card).forEach(function (row) {
         if (row.savePath) values.add(row.savePath);
         if (row.movePath) values.add(row.movePath);
@@ -260,10 +294,25 @@
     });
   }
 
+  function updateRuleCount(card) {
+    const count = ruleRows(card).length;
+    $('[data-role="rule-count"]', card).textContent = count ? '(' + count + ')' : '';
+  }
+
   function attachRuleRow(row, card) {
+    const match = $('[data-field="match"]', row);
+    const value = $('[data-field="value"]', row);
+    function updateMatch() {
+      value.placeholder = match.value === 'tag' ? 'Tag name' : 'Category name';
+      if (match.value === 'tag') value.removeAttribute('list');
+      else value.setAttribute('list', 'category-options');
+    }
+    updateMatch();
+    match.addEventListener('change', updateMatch);
     if (!row.getAttribute('data-id')) row.setAttribute('data-id', Config.newRuleId());
     $('[data-action="remove-rule"]', row).addEventListener('click', function () {
       row.remove();
+      updateRuleCount(card);
       updatePathOptions();
       markDirty();
     });
@@ -286,6 +335,7 @@
     $('[data-field="movePath"]', row).value = rule ? rule.movePath || '' : '';
     attachRuleRow(row, card);
     $('[data-role="rule-list"]', card).appendChild(row);
+    updateRuleCount(card);
     return row;
   }
 
@@ -310,7 +360,7 @@
     if (invalid) {
       return '“' + invalid + '” is not a valid server address. Each line must start with http:// or https:// and include a host.';
     }
-    if (!Config.clientAddresses(client).length) return '';
+    if (!Config.clientAddresses(client).length) return 'Enter the WebUI address of your qBittorrent server.';
     if (client.authMode === 'api' && !client.apiKey) {
       return 'Enter the qBittorrent API key, or switch to username and password.';
     }
@@ -332,13 +382,17 @@
     const button = $('[data-action="test"]', card);
     button.disabled = true;
     button.textContent = 'Testing…';
+    const version = card.connectionVersion;
+    $('[data-role="test-result"]', card).hidden = true;
     try {
       const response = await send({ type: 'qb:test', client: client });
+      if (version !== card.connectionVersion) return;
       if (!response.ok) throw new Error(response.error || 'Connection failed.');
 
       const result = response.result || {};
-      defaultSavePath = result.defaultSavePath || '';
-      setCategoryOptions(result.categories || []);
+      card.defaultSavePath = result.defaultSavePath || '';
+      card.categories = result.categories || [];
+      if (!card.hidden) setCategoryOptions(card.categories);
       updatePathOptions();
 
       const categoryNames = (result.categories || []).map(function (item) { return item.name; });
@@ -349,7 +403,8 @@
       });
       showTestResult(
         card,
-        '<strong>Connected.</strong> qBittorrent ' + escapeHtml(result.version || 'unknown') +
+        '<strong>Connected.</strong> ' + (dirty ? 'Save settings to keep these changes.' : '') +
+        '<details><summary>Connection details</summary>qBittorrent ' + escapeHtml(result.version || 'unknown') +
         ' · WebAPI ' + escapeHtml(result.apiVersion || 'unknown') + '<br>' +
         'Address: <code>' + escapeHtml(result.serverUrl || client.serverUrls[0] || '') + '</code><br>' +
         (skipped.length
@@ -359,11 +414,11 @@
         'Categories: ' + (categoryNames.length
           ? escapeHtml(categoryNames.join(', '))
           : 'none yet') +
-        '.',
+        '.</details>',
         false
       );
-      toast('Connection works.');
     } catch (error) {
+      if (version !== card.connectionVersion) return;
       showTestResult(card, escapeHtml(error.message || 'Connection failed.'), true);
     } finally {
       button.disabled = false;
@@ -411,7 +466,7 @@
         return;
       }
       card.remove();
-      updateSetupState(collect());
+      showPage(page);
       markDirty();
     });
 
@@ -448,11 +503,24 @@
       markDirty();
     });
 
-    $$('input, select, textarea', card).forEach(function (input) {
+    $$('[data-panel="connection"] input, select[data-field="authMode"], textarea, .tags-field input, .two-col select, .check input', card).forEach(function (input) {
       input.addEventListener('input', markDirty);
       input.addEventListener('change', markDirty);
     });
 
+    card.connectionVersion = 0;
+    $('.client-name', card).addEventListener('input', function () {
+      const option = $('#client-picker').selectedOptions[0];
+      if (option) option.textContent = clientName(card);
+    });
+    $('.client-body[data-panel="connection"]', card).addEventListener('input', function () {
+      card.connectionVersion += 1;
+      card.defaultSavePath = '';
+      card.categories = [];
+      setCategoryOptions([]);
+      updatePathOptions();
+      $('[data-role="test-result"]', card).hidden = true;
+    });
     $('#client-list').appendChild(card);
     return card;
   }
@@ -504,10 +572,32 @@
   }
 
   function validate(settings) {
-    const multiple = settings.clients.length > 1;
-    for (const client of settings.clients) {
+    for (const [index, client] of settings.clients.entries()) {
+      const card = clientCards()[index];
+      // Global preferences can be saved before the first server is set up.
+      if (!client.serverUrls.length && settings.clients.length === 1 &&
+          !client.apiKey && !client.password && !client.username && !client.folderRules.length) continue;
       const problem = validateClient(client);
-      if (problem) return (multiple ? client.name + ': ' : '') + problem;
+      if (problem) {
+        showPage('connection', client.id);
+        const field = !client.serverUrls.length || client.serverUrls.some(url => !Config.isHttpUrl(url))
+          ? 'serverUrls' : client.authMode === 'api' ? 'apiKey' : !client.username ? 'username' : 'password';
+        $('[data-field="' + field + '"]', card).focus();
+        return problem;
+      }
+      const seen = new Set();
+      for (const [i, rule] of client.folderRules.entries()) {
+        const key = rule.match + '/' + rule.value.toLowerCase();
+        const duplicate = seen.has(key);
+        if (!rule.value || duplicate || (!rule.savePath && !rule.movePath)) {
+          showPage('folders', client.id);
+          $('.rules', card).open = true;
+          $(rule.value && !duplicate ? '[data-field="savePath"]' : '[data-field="value"]', ruleRows(card)[i]).focus();
+          if (duplicate) return 'A rule already exists for this ' + rule.match + '.';
+          return rule.value ? 'Set at least one folder for this rule.' : 'Enter a ' + rule.match + ' name.';
+        }
+        seen.add(key);
+      }
     }
     return '';
   }
@@ -519,7 +609,7 @@
     $('#add-paused').checked = settings.addPaused;
 
     renderClients(settings.clients);
-    updatePathOptions();
+    showPage(page, selectedId || settings.lastClientId);
     updateSetupState(settings);
   }
 
@@ -527,7 +617,10 @@
   /* Save + load                                                         */
   /* ------------------------------------------------------------------ */
 
+  let saving = false;
   async function save() {
+    if (!current || !dirty || saving) return;
+    const snapshot = revision;
     const settings = collect();
     const problem = validate(settings);
     if (problem) {
@@ -537,20 +630,23 @@
 
     const button = $('#save');
     button.disabled = true;
+    saving = true;
+    $('#reload').disabled = true;
     button.textContent = 'Saving…';
     try {
       const response = await send({ type: 'settings:save', settings: settings });
       if (!response.ok) throw new Error(response.error || 'Could not save settings.');
       current = response.settings;
-      fillForm(current);
+      if (snapshot !== revision) return;
       clearDirty();
       setStatus('Settings saved', 'saved');
-      toast('Settings saved.');
       refreshQueue();
     } catch (error) {
       toast(error.message || 'Could not save settings.', 'error');
     } finally {
-      button.disabled = false;
+      saving = false;
+      button.disabled = !dirty;
+      $('#reload').disabled = !dirty;
       button.textContent = 'Save settings';
     }
   }
@@ -563,10 +659,12 @@
       current = Config.normalizeSettings(response.settings);
       fillForm(current);
       clearDirty();
-      setStatus('Settings loaded');
+      setStatus(Config.isConfigured(current) ? 'No unsaved changes' : 'Enter a WebUI address to get started');
       refreshQueue();
     } catch (error) {
       setStatus('Could not load settings', 'dirty');
+      $('#reload').textContent = 'Retry';
+      $('#reload').disabled = false;
       toast(error.message || 'Could not load settings.', 'error');
     }
   }
@@ -608,7 +706,10 @@
       li.appendChild(path);
       if (item.lastError) {
         li.classList.add('is-error');
-        li.title = item.lastError;
+        const error = document.createElement('span');
+        error.className = 'queue-error';
+        error.textContent = item.lastError;
+        li.appendChild(error);
       }
       queue.appendChild(li);
     });
@@ -633,7 +734,7 @@
       path.textContent = (item.clientName ? item.clientName + ' · ' : '') +
         (item.ok ? 'Moved to ' : 'Failed: ') + (item.to || '') +
         ' · ' + relativeTime(item.at);
-      if (item.error) path.title = item.error;
+      if (item.error) path.textContent += ' · ' + item.error;
       li.appendChild(name);
       li.appendChild(path);
       historyList.appendChild(li);
@@ -643,10 +744,10 @@
   async function refreshQueue() {
     try {
       const response = await send({ type: 'status:get' });
-      if (!response.ok) return;
+      if (!response.ok) throw new Error(response.error);
       renderQueue(response.pending || [], response.history || []);
     } catch (error) {
-      /* Diagnostics are best-effort. */
+      $('#queue-status').textContent = 'Could not load queue. Try Check now.';
     }
   }
 
@@ -684,17 +785,32 @@
       input.addEventListener('change', markDirty);
     });
 
+    $$('[data-page]').forEach(function (button) {
+      button.addEventListener('click', () => showPage(button.dataset.page));
+    });
+    $('#client-picker').addEventListener('change', event => showPage(page, event.target.value));
     $('#add-client').addEventListener('click', function () {
       const index = clientCards().length;
       const client = Config.defaultClient('qbittorrent', index);
       client.name = nextClientName();
       const card = addClientCard(client, index);
+      showPage('connection', client.id);
       markDirty();
       $('[data-field="name"]', card).focus();
     });
 
     $('#save').addEventListener('click', save);
-    $('#reload').addEventListener('click', load);
+    $('#reload').addEventListener('click', function () {
+      if (saving) return;
+      if (!current) {
+        $('#reload').textContent = 'Discard';
+        load();
+      } else if (window.confirm('Discard unsaved changes for all servers and settings?')) {
+        fillForm(current);
+        clearDirty();
+        setStatus('Changes discarded');
+      }
+    });
     $('#check-moves').addEventListener('click', checkMoves);
 
     $('#clear-moves').addEventListener('click', async function () {

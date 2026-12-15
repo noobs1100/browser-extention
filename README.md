@@ -27,7 +27,7 @@
 - Supports several WebUI addresses per client and automatically falls back when one cannot be reached.
 - Lets each client map a **category or tag** to its own download and finished folders, so anime, 4K, or a specific category can download somewhere else.
 - Optionally watches each torrent and calls qBittorrent's **Set location** when it reaches 100%, moving it to that client's finished folder.
-- Keeps credentials and paths in extension settings, never on the WatchSoMuch page.
+- Stores credentials in the browser profile. The add dialog displays server names and paths on the page.
 
 ## Requirements
 
@@ -52,7 +52,7 @@ There is no build step. The `extension/` folder is the unpacked extension.
 
 1. Install **Orion Browser** by Kagi from the App Store.
 2. Tap **⋯ → Settings**, scroll to the **Extensions** group, and turn on **Chrome extensions** (Firefox extensions can stay off).
-3. Download [`dist/watchsomuch-magnet-qbittorrent-1.3.0.zip`](dist/watchsomuch-magnet-qbittorrent-1.3.0.zip) to the device (AirDrop, Files, iCloud Drive, or the GitHub file page).
+3. Download [`dist/watchsomuch-magnet-qbittorrent-1.4.0.zip`](dist/watchsomuch-magnet-qbittorrent-1.4.0.zip) to the device (AirDrop, Files, iCloud Drive, or the GitHub file page).
 4. Tap **⋯ → Extensions → +**, choose the file-based extension option, and pick the zip file.
 
 If Orion refuses the zip, unzip it first:
@@ -61,7 +61,7 @@ If Orion refuses the zip, unzip it first:
 2. Move the resulting folder into **On My iPhone / iPad → Orion → Extensions**.
 3. Open Orion → **⋯ → Extensions → +** and choose that folder (the folder itself, not a file inside it). On some versions you can pick `manifest.json` instead.
 
-Orion on iOS is beta and aggressively suspends background work. The one-minute alarm may not fire while Orion is suspended, so the extension also checks for finished downloads when you open a WatchSoMuch page, the popup, or settings. Allow Orion to access the local network when iOS asks; otherwise it cannot reach a LAN qBittorrent server.
+Orion on iOS is beta and aggressively suspends background work. The one-minute alarm may not fire while Orion is suspended, so reopen WatchSoMuch or use **Settings → Queue → Check now** to check for finished downloads. Allow Orion to access the local network when iOS asks; otherwise it cannot reach a LAN qBittorrent server.
 
 ### Building the zip yourself
 
@@ -79,7 +79,9 @@ Open the extension's settings page (toolbar icon → **Settings**).
 
 ### 1. qBittorrent clients
 
-The **qBittorrent clients** section lists every server the extension can send torrents to. Click **+ Add qBittorrent client** to add another one. Each client has its own name, connection, storage locations, defaults, moving setting and tags.
+In **Connection**, enter your WebUI address and sign-in details. Select **Test connection**, then **Save settings**. You can start using magnet links with the default folders immediately.
+
+Use **+ Add server** for another qBittorrent instance. Switch servers with the menu at the top of **Connection** or **Folders**. **Save settings** applies edits across every section and server. **Behavior** controls magnet clicks for all servers. **Queue** shows pending moves and recent results.
 
 Existing settings from older versions are migrated automatically into a single qBittorrent client.
 
@@ -119,6 +121,8 @@ Only use this when qBittorrent is already configured to bypass authentication fo
 Click **Test connection** to check the client. A successful test shows the qBittorrent version, WebAPI version, default save path, and categories for that specific client.
 
 #### Storage locations
+
+Open **Folders** for the selected server. Expand **Category and tag folders** to add rules.
 
 Each client has its own locations. Each location has:
 
@@ -170,11 +174,11 @@ Storage locations are the normal way to choose a folder, but sometimes a categor
 1. Open a movie or TV episode on WatchSoMuch and load its download panel.
 2. Click **Download Magnet** — or any other magnet link on the page. The extension also understands the download panel loaded through AJAX.
 3. If you configured more than one qBittorrent client, choose one in the first step.
-4. In the dialog, confirm the type, storage location, save folder, category, tags, and paused state. A matching category or tag folder rule fills the folders automatically.
+4. Review the type and folder. Expand **Category and tags** to edit them. A manually entered save folder takes priority over rules until you switch type or location.
 5. Click **Add torrent**.
 6. After the success screen, use **Open qBittorrent** to inspect the selected server.
 
-The last client you used is remembered, so it is preselected on the next add. With **Ask before adding** off, the picker still appears when more than one client is configured, then the torrent is added immediately with that client's defaults.
+The last server you used receives keyboard focus in the picker. With **Ask before adding** off, the picker still appears when more than one client is configured, then the torrent is added immediately with that client's defaults.
 
 With **Also catch magnet links on other websites** enabled, steps 1–6 work the same on any site with ordinary magnet links.
 
@@ -185,7 +189,7 @@ The dialog also appears when the extension is not configured yet, with a shortcu
 - On add, if a **Move finished to** path is available (from the storage location or a matching category/tag rule) and moving is enabled for that client, the extension records the torrent's infohash, client and target folder in `chrome.storage.local`.
 - An alarm wakes the service worker about once a minute while the browser is open.
 - It asks each client for its own pending torrents. Once one is complete (`amount_left` is 0), it calls `POST /api/v2/torrents/setLocation` on that client.
-- Successful moves appear under **Settings → Finished-download queue → Recent moves**, with the client name.
+- Successful moves appear under **Settings → Queue → Recent moves**, with the client name.
 - If a move fails (bad path, permissions, torrent removed), it is retried a few times, then recorded as failed.
 
 This is intentionally lightweight: it does not need a separate daemon, but it does depend on the browser being open. For a server-side always-on setup, Sonarr/Radarr or qBittorrent's own category paths are a better fit.
@@ -226,13 +230,13 @@ This is intentionally lightweight: it does not need a separate daemon, but it do
 
 - Confirm **Move finished downloads** is on for that client and the storage location or matching category/tag rule has a **Move finished to** path.
 - Keep the browser open long enough for the alarm to run.
-- Check **Settings → Finished-download queue**: pending items show the client and target path, failures show a tooltip.
+- Check **Settings → Queue**: pending items show the client and target path, failures appear inline.
 - The path must exist on the qBittorrent server and be writable.
 
 **The client picker does not appear**
 
 - It only appears when more than one client is configured. With one client, the folder dialog opens directly (or the torrent is added immediately if **Ask before adding** is off).
-- Open Settings and check the **Ready** pill. A client needs an address plus either an API key, both username and password, or **No authentication**.
+- Open Settings and check the **Configured** pill. A client needs an address plus either an API key, both username and password, or **No authentication**.
 
 **The dialog does not appear on WatchSoMuch**
 
@@ -277,7 +281,17 @@ npm run icons     # regenerate extension/icons/*.png
 npm run package   # build dist/watchsomuch-magnet-qbittorrent-<version>.zip
 ```
 
-No dependencies are required beyond Node.js and Python 3.
+The unit tests and packaging scripts need only Node.js and Python 3.
+
+For the optional browser test, install Playwright Core and Chromium, then run the following from the project root.
+
+```bash
+npm install --no-save --package-lock=false playwright-core
+npx playwright-core install chromium
+node tests/ui-smoke.cjs
+```
+
+The test loads the extension in a fresh profile with a simulated WatchSoMuch page and qBittorrent responses. Pass an unpacked release directory as the first argument to test a ZIP after extraction. Set `CHROMIUM_PATH` to use an existing Chromium executable.
 
 ## Known limitations
 
