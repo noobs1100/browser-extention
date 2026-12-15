@@ -48,14 +48,9 @@
       <summary>Direct download · aria2-web</summary>
       <form id="download">
         <label>File link<input required type="url" id="file-url" placeholder="https://example.org/file.zip"></label>
-        <label>Subfolder (optional)<input id="folder" placeholder="Server default"></label>
-        <details id="connection">
-          <summary>aria2-web connection</summary>
-          <label>Server address<input required type="url" id="address" placeholder="https://downloads.example.org"></label>
-          <label>API key<input required type="password" autocomplete="off" id="key"></label>
-          <small>Create a key in aria2-web under API &amp; keys. It’s saved on this device after sending.</small>
-          <button class="btn" type="button" id="forget">Forget connection</button>
-        </details>
+        <label>Subfolder<input id="folder" list="destinations" placeholder="Server default"></label>
+        <datalist id="destinations"></datalist>
+        <a href="options.html#aria" target="_blank" class="link">aria2-web settings</a>
         <button class="btn btn-primary" type="submit">Send to aria2-web</button>
         <output role="status"></output>
       </form>
@@ -64,7 +59,7 @@
 
   <footer class="foot">
     <button type="button" class="link" id="open-site">Open WatchSoMuch</button>
-    <span id="version">v1.5.0</span>
+    <span id="version">v1.6.0</span>
   </footer>
 
   <script src="lib/config.js"></script>

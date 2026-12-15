@@ -853,3 +853,6 @@ nav button[aria-pressed="true"] { background: var(--primary); color: white; }
   .queue li { flex-direction: column; gap: 3px; }
   .queue li .queue-name { white-space: normal; overflow-wrap: anywhere; }
 }
+nav { flex-wrap: wrap; }
+#aria output { display: block; margin-top: 12px; }
+#aria input, #aria textarea { font-size: 16px; }

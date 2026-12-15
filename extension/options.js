@@ -11,12 +11,14 @@
 
   let current = null;
   let dirty = false;
-  let page = 'connection';
+  let page = location.hash === '#aria' ? 'aria' : 'connection';
   let selectedId = '';
   let revision = 0;
 
   function showPage(next, id) {
     page = next;
+    $('#aria').hidden = page !== 'aria';
+    $('.savebar').hidden = $('#setup-state').hidden = page === 'aria';
     const cards = clientCards();
     const selected = cards.find(card => card.dataset.clientId === (id || selectedId)) || cards[0];
     selectedId = selected ? selected.dataset.clientId : '';
@@ -830,7 +832,8 @@
     document.addEventListener('keydown', function (event) {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
         event.preventDefault();
-        save();
+        if (page === 'aria') $('#aria').requestSubmit();
+        else save();
       }
     });
 

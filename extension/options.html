@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Magnet to qBittorrent · Settings</title>
+  <title>Downloads · Settings</title>
   <link rel="stylesheet" href="options.css">
 </head>
 <body>
@@ -14,7 +14,7 @@
           <svg viewBox="0 0 32 32" width="26" height="26"><path d="M7 7v9a9 9 0 0 0 18 0V7h-5v9a4 4 0 0 1-8 0V7z" fill="currentColor"/><path d="M7 7h5v3H7zM20 7h5v3h-5z" fill="#fb7185"/></svg>
         </div>
         <div>
-          <h1>Magnet to qBittorrent</h1>
+          <h1>Downloads</h1>
           <p>Extension settings</p>
         </div>
       </div>
@@ -26,8 +26,27 @@
       <button type="button" data-page="folders">Folders</button>
       <button type="button" data-page="behavior">Behavior</button>
       <button type="button" data-page="queue">Queue</button>
+      <button type="button" data-page="aria">aria2-web</button>
     </nav>
     <main>
+      <form class="card" id="aria" hidden>
+        <div class="card-head"><div><h2>Direct downloads</h2>
+          <p>Right-click a file link and choose Download with aria2-web to send it immediately.</p>
+        </div></div>
+        <div class="field"><label for="address">Server address</label>
+          <input required type="url" id="address" placeholder="https://downloads.example.org"></div>
+        <div class="field"><label for="key">API key</label>
+          <input required type="password" autocomplete="off" id="key">
+          <small>Create a key under API &amp; keys in aria2-web.</small></div>
+        <div class="field"><label for="default-folder">Default subfolder</label>
+          <input type="text" id="default-folder" placeholder="Use server default"></div>
+        <div class="field"><label for="folders">Other destinations</label>
+          <textarea id="folders" rows="3" placeholder="Archives&#10;Media/Shows"></textarea>
+          <small>Enter one subfolder per line for the Download to… menu.</small></div>
+        <button class="btn btn-primary" type="submit">Save aria2-web</button>
+        <button class="btn" type="button" id="forget" hidden>Forget connection</button>
+        <output role="status"></output>
+      </form>
       <section class="card" id="servers" aria-label="Server settings">
         <div class="server-tools">
           <select id="client-picker" aria-label="Edit server"></select>
@@ -262,6 +281,8 @@
   <div class="toast" id="toast" role="status"></div>
 
   <script src="lib/config.js"></script>
+  <script src="lib/aria.js"></script>
+  <script src="aria-settings.js"></script>
   <script src="options.js"></script>
 </body>
 </html>

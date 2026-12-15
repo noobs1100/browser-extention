@@ -15,6 +15,10 @@ const assert = require('node:assert/strict');
       context.serviceWorkers()[0] || (await context.waitForEvent('serviceworker', { timeout: 7000 }));
     await worker.evaluate(() => {
       self.fetch = async (url, options) => {
+        if (url === 'https://downloads.example.org/api') {
+          self.directRequests.push([options.headers.Authorization, JSON.parse(options.body)]);
+          return Response.json('0123456789abcdef');
+        }
         if (url.endsWith('/categories')) return Response.json({ movies: {}, tv: {} });
         if (url.endsWith('/add')) {
           self.submitted = Object.fromEntries(options.body.entries());
@@ -97,27 +101,35 @@ const assert = require('node:assert/strict');
     await p.goto(url + 'popup.html');
     await el('.client-row button').nth(1).waitFor();
     await fits();
-    let direct;
-    await p.route('https://downloads.example.org/api', route => {
-      direct = route.request().postDataJSON();
-      assert.equal(route.request().headers().authorization, 'Bearer test-key');
-      return route.fulfill({ json: '0123456789abcdef' });
-    });
-    await click('#direct > summary');
-    await el('#file-url').fill('https://example.org/test.zip');
+    await p.goto(url + 'options.html#aria');
     await el('#address').fill('https://downloads.example.org');
     await el('#key').fill('test-key');
-    await el('#folder').fill('Archives');
-    await click('#download [type=submit]');
-    await p.getByText('Added to aria2-web.').waitFor();
-    assert.deepEqual(direct, { action: 'add', url: 'https://example.org/test.zip', folder: 'Archives' });
+    await el('#default-folder').fill('Archives');
+    await el('#folders').fill('Media/Shows');
+    await click('#aria [type=submit]');
+    await p.getByText('aria2-web saved.').waitFor();
     await fits();
     await p.reload();
-    await click('#direct > summary');
-    await click('#connection > summary');
+    await el('#forget').waitFor();
     assert.equal(await el('#key').inputValue(), 'test-key');
-    await click('#forget');
-    await p.getByText('Connection removed.').waitFor();
+    await worker.evaluate(async () => {
+      self.directRequests = [];
+      await directClick({ menuItemId: 'direct', linkUrl: 'https://example.org/a.zip' });
+      await directClick({ menuItemId: 'folder:Media/Shows', linkUrl: 'http://example.org/b.zip' });
+    });
+    await p.goto(url + 'popup.html');
+    await click('#direct > summary');
+    assert.equal(await el('#folder').inputValue(), 'Archives');
+    await el('#file-url').fill('https://example.org/test.zip');
+    await el('#folder').fill('Manual');
+    await click('#download [type=submit]');
+    await p.getByText('Added to aria2-web.').waitFor();
+    assert.deepEqual(await worker.evaluate(() => self.directRequests), [
+      ['Bearer test-key', { action: 'add', url: 'https://example.org/a.zip', folder: 'Archives' }],
+      ['Bearer test-key', { action: 'add', url: 'http://example.org/b.zip', folder: 'Media/Shows' }],
+      ['Bearer test-key', { action: 'add', url: 'https://example.org/test.zip', folder: 'Manual' }]
+    ]);
+    await fits();
     console.log('settings, validation, server switching, save/reload, popup passed');
     await context.route('https://watchsomuch.to/**', (route) =>
       route.fulfill({

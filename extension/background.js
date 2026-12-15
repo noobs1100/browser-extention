@@ -8,7 +8,7 @@
  */
 'use strict';
 
-importScripts('lib/config.js', 'lib/magnet.js');
+importScripts('lib/config.js', 'lib/magnet.js', 'lib/aria.js');
 
 const Config = self.Magnet2QBConfig;
 const Magnet = self.Magnet2QBMagnet;
@@ -816,6 +816,13 @@ async function handleMessage(message, sender) {
       return { settings: settings };
     }
 
+    case 'aria:add': {
+      requireExtensionPage(sender);
+      const { aria2 } = await chrome.storage.local.get('aria2');
+      await self.Aria.add(aria2, message.link, message.folder);
+      return { ok: true };
+    }
+
     case 'settings:save': {
       requireExtensionPage(sender);
       const settings = await saveSettings(message.settings);
@@ -983,17 +990,41 @@ chrome.storage.onChanged.addListener(function (changes, area) {
   }
 });
 
-if (chrome.contextMenus && chrome.storage.session) {
-  chrome.runtime.onInstalled.addListener(() => {
-    chrome.contextMenus.create({
-      id: 'direct', title: 'Download with aria2-web', contexts: ['link'],
+function refreshDirectMenus() {
+  chrome.contextMenus.removeAll(async () => {
+    const { aria2 } = await chrome.storage.local.get('aria2');
+    const create = (id, title, parentId) => chrome.contextMenus.create({
+      id, title, ...(parentId ? { parentId } : {}), contexts: ['link'],
       targetUrlPatterns: ['http://*/*', 'https://*/*']
     });
+    create('direct', aria2 ? 'Download with aria2-web' : 'Set up aria2-web…');
+    const alternatives = (aria2?.folders || []).filter(path => path !== aria2.folder);
+    if (alternatives.length) {
+      create('direct-folders', 'Download to…');
+      for (const path of alternatives) create('folder:' + path, path, 'direct-folders');
+    }
   });
-  chrome.contextMenus.onClicked.addListener(async info => {
-    if (info.menuItemId !== 'direct') return;
+}
+
+async function directClick({ menuItemId, linkUrl }) {
+  if (menuItemId !== 'direct' && !String(menuItemId).startsWith('folder:')) return;
+  const { aria2 } = await chrome.storage.local.get('aria2');
+  if (!aria2) return chrome.tabs.create({ url: chrome.runtime.getURL('options.html#aria') });
+  const folder = menuItemId === 'direct' ? aria2.folder : menuItemId.slice(7);
+  if (menuItemId !== 'direct' && !aria2.folders?.includes(folder)) return;
+  try {
+    await self.Aria.add(aria2, linkUrl, folder);
+  } catch (error) {
     const id = 'direct-' + crypto.randomUUID();
-    await chrome.storage.session.set({ [id]: info.linkUrl });
+    await chrome.storage.session.set({ [id]: { linkUrl, folder, error: error.message } });
     await chrome.tabs.create({ url: chrome.runtime.getURL('popup.html#' + id) });
+  }
+}
+
+if (chrome.contextMenus && chrome.storage.session) {
+  chrome.runtime.onInstalled.addListener(refreshDirectMenus);
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area === 'local' && changes.aria2) refreshDirectMenus();
   });
+  chrome.contextMenus.onClicked.addListener(directClick);
 }

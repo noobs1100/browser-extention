@@ -11,9 +11,13 @@
 
 ## Direct downloads
 
-Open the extension and expand **Direct download · aria2-web**. Paste an HTTP or HTTPS file link and optionally enter a subfolder. On desktop you can also right-click a link and choose **Download with aria2-web** to review it first.
+Open **Settings → aria2-web**. Enter your [aria2-web](https://github.com/noobs1100/aria2-web) address and a key from **API & keys**. Choose a default subfolder or leave it blank for the server default. Add other destinations one per line, such as `Archives` or `Media/Shows`. Select **Save aria2-web**. Use HTTPS to protect the key.
 
-Enter your [aria2-web](https://github.com/noobs1100/aria2-web) server address and a key from **API & keys**, then select **Send to aria2-web**. The extension remembers the connection locally after a successful add. Use HTTPS to protect the key. Open aria2-web to track progress. Direct downloads work independently of qBittorrent.
+- Right-click an HTTP or HTTPS file link and choose **Download with aria2-web** to start immediately.
+- Choose **Download to…** to send it to another saved folder.
+- On mobile or browsers without link menus, open **Direct download · aria2-web** in the popup and paste the link. Changing the folder there applies to that download only.
+
+Track progress in aria2-web. If the extension cannot confirm a request, check the queue before retrying.
 
 ---
 
@@ -58,7 +62,7 @@ There is no build step. The `extension/` folder is the unpacked extension.
 
 1. Install **Orion Browser** by Kagi from the App Store.
 2. Tap **⋯ → Settings**, scroll to the **Extensions** group, and turn on **Chrome extensions** (Firefox extensions can stay off).
-3. Download [`dist/watchsomuch-magnet-qbittorrent-1.5.0.zip`](dist/watchsomuch-magnet-qbittorrent-1.5.0.zip) to the device (AirDrop, Files, iCloud Drive, or the GitHub file page).
+3. Download [`dist/watchsomuch-magnet-qbittorrent-1.6.0.zip`](dist/watchsomuch-magnet-qbittorrent-1.6.0.zip) to the device (AirDrop, Files, iCloud Drive, or the GitHub file page).
 4. Tap **⋯ → Extensions → +**, choose the file-based extension option, and pick the zip file.
 
 If Orion refuses the zip, unzip it first:
@@ -68,6 +72,14 @@ If Orion refuses the zip, unzip it first:
 3. Open Orion → **⋯ → Extensions → +** and choose that folder (the folder itself, not a file inside it). On some versions you can pick `manifest.json` instead.
 
 Orion on iOS is beta and aggressively suspends background work. The one-minute alarm may not fire while Orion is suspended, so reopen WatchSoMuch or use **Settings → Queue → Check now** to check for finished downloads. Allow Orion to access the local network when iOS asks; otherwise it cannot reach a LAN qBittorrent server.
+
+## Update without losing settings
+
+**Keep the existing extension installed.** The browser stores qBittorrent settings and the aria2-web connection separately from the extension files, under the extension ID in your browser profile.
+
+On desktop, replace the contents of the original unpacked extension folder with the new release. Keep `manifest.json` at the same path. Open the browser's extensions page and click **Reload** on the existing extension. If you loaded this repository's `extension/` folder, pull the update and click **Reload**.
+
+On iPhone or iPad, use an in-place update if Orion offers one. Removing the extension, clearing its data, or installing a separate copy can leave you without your settings. Keep a separate record of your server addresses, credentials and folder rules before reinstalling.
 
 ### Building the zip yourself
 
@@ -298,6 +310,8 @@ node tests/ui-smoke.cjs
 ```
 
 The test loads the extension in a fresh profile with a simulated WatchSoMuch page and qBittorrent responses. Pass an unpacked release directory as the first argument to test a ZIP after extraction. Set `CHROMIUM_PATH` to use an existing Chromium executable.
+
+Run `node tests/upgrade.cjs` with the same Playwright setup and `unzip` installed to check that an upgrade from the packaged 1.5.0 release preserves both clients' settings in a temporary Chromium profile.
 
 ## Known limitations
 
