@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Downloads · Settings</title>
   <link rel="stylesheet" href="options.css">
+  <link rel="stylesheet" href="jobs.css">
 </head>
 <body>
   <div class="page">
@@ -21,18 +22,37 @@
       <span class="state-pill" id="setup-state">Loading…</span>
     </header>
 
-    <nav aria-label="Settings sections">
-      <button type="button" data-page="connection" aria-pressed="true">Connection</button>
-      <button type="button" data-page="folders">Folders</button>
-      <button type="button" data-page="behavior">Behavior</button>
-      <button type="button" data-page="queue">Queue</button>
-      <button type="button" data-page="aria">aria2-web</button>
+    <nav aria-label="Main">
+      <button data-main="queue">Downloads</button>
+      <button data-main="connection">Servers</button>
+      <button data-main="folders">Settings</button>
+    </nav>
+    <nav id="subnav" aria-label="Section">
+      <button data-page="connection">qBittorrent</button>
+      <button data-page="aria">aria2-web</button>
+      <button data-page="folders">Folders</button>
+      <button data-page="behavior">Preferences</button>
+      <button data-page="backup">Backups</button>
     </nav>
     <main>
+      <section id="active" class="card" hidden><h2>Downloads</h2><div id="jobs">Checking queues…</div></section>
+      <section id="backup" class="card" hidden>
+        <h2>Encrypted backup</h2>
+        <p>Includes saved servers, credentials, folders and preferences. Keep the password to restore this file.</p>
+        <div class="field"><label for="passphrase">Backup password (at least 10 characters)</label>
+        <input type="password" autocomplete="new-password" id="passphrase"></div>
+        <button class="btn btn-primary" id="export">Export settings</button>
+        <button class="btn" id="restore">Import settings</button>
+        <input hidden type="file" id="backup-file" accept=".json">
+        <p role="status" id="backup-status"></p>
+      </section>
       <form class="card" id="aria" hidden>
         <div class="card-head"><div><h2>Direct downloads</h2>
           <p>Right-click a file link and choose Download with aria2-web to send it immediately.</p>
         </div></div>
+        <div class="server-tools"><select aria-label="aria2-web server" id="aria-picker"></select>
+          <button type="button" class="btn" id="new-aria">+ Add server</button></div>
+        <div class="field"><label for="aria-name">Server name</label><input type="text" id="aria-name" placeholder="aria2-web"></div>
         <div class="field"><label for="address">Server address</label>
           <input required type="url" id="address" placeholder="https://downloads.example.org"></div>
         <div class="field"><label for="key">API key</label>
@@ -43,6 +63,11 @@
         <div class="field"><label for="folders">Other destinations</label>
           <textarea id="folders" rows="3" placeholder="Archives&#10;Media/Shows"></textarea>
           <small>Enter one subfolder per line for the Download to… menu.</small></div>
+        <div class="field"><label for="routes">Automatic folders</label>
+          <textarea id="routes" rows="3" placeholder="zip, rar = Archives&#10;mp4, mkv = Videos"></textarea>
+          <small>One rule per line. A folder you choose manually takes priority.</small></div>
+        <p><label><input type="checkbox" id="primary"> Default server for direct links</label></p>
+        <button class="btn" type="button" id="test-aria">Test connection</button>
         <button class="btn btn-primary" type="submit">Save aria2-web</button>
         <button class="btn" type="button" id="forget" hidden>Forget connection</button>
         <output role="status"></output>
@@ -284,5 +309,7 @@
   <script src="lib/aria.js"></script>
   <script src="aria-settings.js"></script>
   <script src="options.js"></script>
+  <script src="jobs.js"></script>
+  <script src="backup.js"></script>
 </body>
 </html>

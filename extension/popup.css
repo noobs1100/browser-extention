@@ -415,3 +415,4 @@ h2 {
 #download output:empty { display: none; }
 html.direct-tab { width: min(100%, 420px); margin: auto; }
 .direct-tab .server, .direct-tab .queue, .direct-tab .note, .direct-tab .pill, .direct-tab footer { display: none; }
+#aria-server { display: block; width: 100%; padding: 9px; border-radius: 8px; font-size: 16px; }

@@ -1,0 +1,5 @@
+#jobs { overflow-wrap: anywhere; min-width: 0; }
+#jobs article { padding: 12px 0; border-bottom: 1px solid var(--line); }
+#jobs progress { display: block; width: 100%; accent-color: var(--primary); margin: 6px 0; }
+#jobs small { display: block; color: var(--muted); }
+#jobs button { margin: 8px 8px 0 0; min-height: 40px; padding: 6px 12px; width: auto; }

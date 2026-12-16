@@ -85,6 +85,7 @@ function createHarness(options) {
       });
       return makeResponse(200, JSON.stringify(prefix ? torrentsByUrl[prefix] : torrents));
     }
+    if (['stop', 'start', 'delete'].some(action => pathname === '/api/v2/torrents/' + action)) return makeResponse(200, '');
     if (pathname === '/api/v2/torrents/setLocation') return makeResponse(200, '');
     return makeResponse(404, 'not found');
   };
@@ -794,4 +795,25 @@ test('a category folder rule overrides the save and move folders', async functio
   assert.equal(add.body.tags, 'anime, watchsomuch');
 
   assert.equal(harness.storage.pendingMoves[0].to, '/media/Anime');
+});
+
+test('download controls require a trusted page and target only the selected torrent', async () => {
+  const hash = '2a0dedd467fa6b2f8718e85c0d29ac63b662aacb';
+  const harness = createHarness({ torrents: [{ hash, name: 'Example', progress: 0.5, dlspeed: 1024, state: 'downloading' }] });
+  await harness.send({ type: 'settings:save', settings: SETTINGS });
+  const duplicate = await harness.send({ type: 'wsm:add', payload: { magnet: MAGNET } }, TAB_SENDER);
+  assert.equal(duplicate.ok, false);
+  assert.match(duplicate.error, /Already/);
+  assert(!harness.calls.some(call => call.url.endsWith('/add')));
+  const { groups } = await harness.send({ type: 'downloads' });
+  assert.equal(groups[0].jobs[0].progress, 0.5);
+  const message = { type: 'downloads', server: groups[0].id, job: hash };
+  assert.equal((await harness.send({ ...message, action: 'cancel' }, TAB_SENDER)).ok, false);
+  for (const [action, endpoint] of [['pause', 'stop'], ['resume', 'start'], ['cancel', 'delete']]) {
+    assert.equal((await harness.send({ ...message, action })).ok, true);
+    const call = harness.calls.at(-1);
+    assert(call.url.endsWith('/torrents/' + endpoint));
+    assert.equal(call.body.hashes, hash);
+    if (action === 'cancel') assert.equal(call.body.deleteFiles, 'false');
+  }
 });

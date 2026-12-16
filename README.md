@@ -11,13 +11,19 @@
 
 ## Direct downloads
 
-Open **Settings → aria2-web**. Enter your [aria2-web](https://github.com/noobs1100/aria2-web) address and a key from **API & keys**. Choose a default subfolder or leave it blank for the server default. Add other destinations one per line, such as `Archives` or `Media/Shows`. Select **Save aria2-web**. Use HTTPS to protect the key.
+Open **Servers → aria2-web**. Enter your [aria2-web](https://github.com/noobs1100/aria2-web) address and a key from **API & keys**. Choose a default subfolder or leave it blank for the server default. Add other destinations one per line, such as `Archives` or `Media/Shows`. Select **Save aria2-web**. Use HTTPS to protect the key.
 
 - Right-click an HTTP or HTTPS file link and choose **Download with aria2-web** to start immediately.
 - Choose **Download to…** to send it to another saved folder.
 - On mobile or browsers without link menus, open **Direct download · aria2-web** in the popup and paste the link. Changing the folder there applies to that download only.
 
-Track progress in aria2-web. If the extension cannot confirm a request, check the queue before retrying.
+Saving tests the connection first. Use **+ Add server** for more servers and select one default. **Send to server…** routes to another server. Under **Automatic folders**, enter one rule per line such as `zip, rar = Archives`. Explicit folder choices take priority. Right-click submissions show a notification, or a recent status in the popup if notifications fail.
+
+## Downloads and backups
+
+The popup and **Downloads** show active and queued transfers, progress and speed. Use **Pause**, **Resume** or **Cancel**. Cancelling a torrent keeps existing files. The extension checks the selected server for matching torrent hashes or exact active and waiting file URLs. Different signed URLs for the same file can still create duplicates.
+
+Under **Settings → Backups**, choose a password of at least ten characters and export your saved configuration. The AES-GCM encrypted file includes credentials and folder rules. Keep the password separately. Importing replaces saved settings after confirmation. Queues and move history are not part of the backup.
 
 ---
 
@@ -62,7 +68,7 @@ There is no build step. The `extension/` folder is the unpacked extension.
 
 1. Install **Orion Browser** by Kagi from the App Store.
 2. Tap **⋯ → Settings**, scroll to the **Extensions** group, and turn on **Chrome extensions** (Firefox extensions can stay off).
-3. Download [`dist/watchsomuch-magnet-qbittorrent-1.6.0.zip`](dist/watchsomuch-magnet-qbittorrent-1.6.0.zip) to the device (AirDrop, Files, iCloud Drive, or the GitHub file page).
+3. Download [`dist/watchsomuch-magnet-qbittorrent-1.7.0.zip`](dist/watchsomuch-magnet-qbittorrent-1.7.0.zip) to the device (AirDrop, Files, iCloud Drive, or the GitHub file page).
 4. Tap **⋯ → Extensions → +**, choose the file-based extension option, and pick the zip file.
 
 If Orion refuses the zip, unzip it first:
@@ -71,7 +77,7 @@ If Orion refuses the zip, unzip it first:
 2. Move the resulting folder into **On My iPhone / iPad → Orion → Extensions**.
 3. Open Orion → **⋯ → Extensions → +** and choose that folder (the folder itself, not a file inside it). On some versions you can pick `manifest.json` instead.
 
-Orion on iOS is beta and aggressively suspends background work. The one-minute alarm may not fire while Orion is suspended, so reopen WatchSoMuch or use **Settings → Queue → Check now** to check for finished downloads. Allow Orion to access the local network when iOS asks; otherwise it cannot reach a LAN qBittorrent server.
+Orion on iOS is beta and aggressively suspends background work. The one-minute alarm may not fire while Orion is suspended, so reopen WatchSoMuch or use **Downloads → Check now** to check for finished downloads. Allow Orion to access the local network when iOS asks; otherwise it cannot reach a LAN qBittorrent server.
 
 ## Update without losing settings
 
@@ -97,9 +103,9 @@ Open the extension's settings page (toolbar icon → **Settings**).
 
 ### 1. qBittorrent clients
 
-In **Connection**, enter your WebUI address and sign-in details. Select **Test connection**, then **Save settings**. You can start using magnet links with the default folders immediately.
+In **Servers → qBittorrent**, enter your WebUI address and sign-in details. Select **Test connection**, then **Save settings**. You can start using magnet links with the default folders immediately.
 
-Use **+ Add server** for another qBittorrent instance. Switch servers with the menu at the top of **Connection** or **Folders**. **Save settings** applies edits across every section and server. **Behavior** controls magnet clicks for all servers. **Queue** shows pending moves and recent results.
+Use **+ Add server** for another qBittorrent instance. Switch servers with the menu at the top of **Servers → qBittorrent** or **Folders**. **Save settings** applies qBittorrent edits across servers. **Settings → Preferences** controls magnet clicks for all servers. **Downloads** shows pending moves and recent results.
 
 Existing settings from older versions are migrated automatically into a single qBittorrent client.
 
@@ -207,7 +213,7 @@ The dialog also appears when the extension is not configured yet, with a shortcu
 - On add, if a **Move finished to** path is available (from the storage location or a matching category/tag rule) and moving is enabled for that client, the extension records the torrent's infohash, client and target folder in `chrome.storage.local`.
 - An alarm wakes the service worker about once a minute while the browser is open.
 - It asks each client for its own pending torrents. Once one is complete (`amount_left` is 0), it calls `POST /api/v2/torrents/setLocation` on that client.
-- Successful moves appear under **Settings → Queue → Recent moves**, with the client name.
+- Successful moves appear under **Downloads → Recent moves**, with the client name.
 - If a move fails (bad path, permissions, torrent removed), it is retried a few times, then recorded as failed.
 
 This is intentionally lightweight: it does not need a separate daemon, but it does depend on the browser being open. For a server-side always-on setup, Sonarr/Radarr or qBittorrent's own category paths are a better fit.
@@ -248,7 +254,7 @@ This is intentionally lightweight: it does not need a separate daemon, but it do
 
 - Confirm **Move finished downloads** is on for that client and the storage location or matching category/tag rule has a **Move finished to** path.
 - Keep the browser open long enough for the alarm to run.
-- Check **Settings → Queue**: pending items show the client and target path, failures appear inline.
+- Check **Downloads**: pending items show the client and target path, failures appear inline.
 - The path must exist on the qBittorrent server and be writable.
 
 **The client picker does not appear**
@@ -310,6 +316,8 @@ node tests/ui-smoke.cjs
 ```
 
 The test loads the extension in a fresh profile with a simulated WatchSoMuch page and qBittorrent responses. Pass an unpacked release directory as the first argument to test a ZIP after extraction. Set `CHROMIUM_PATH` to use an existing Chromium executable.
+
+Run `node tests/aria-live.cjs /path/to/aria2-web` with aria2c installed for an isolated local integration test.
 
 Run `node tests/upgrade.cjs` with the same Playwright setup and `unzip` installed to check that an upgrade from the packaged 1.5.0 release preserves both clients' settings in a temporary Chromium profile.
 

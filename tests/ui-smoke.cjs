@@ -14,11 +14,15 @@ const assert = require('node:assert/strict');
     const worker =
       context.serviceWorkers()[0] || (await context.waitForEvent('serviceworker', { timeout: 7000 }));
     await worker.evaluate(() => {
+      self.notices = [];
+      chrome.notifications.create = async details => { self.notices.push(details.title); };
       self.fetch = async (url, options) => {
         if (url === 'https://downloads.example.org/api') {
+          if (JSON.parse(options.body).action === 'list') return Response.json([self.jobs || [], [], []]);
           self.directRequests.push([options.headers.Authorization, JSON.parse(options.body)]);
           return Response.json('0123456789abcdef');
         }
+        if (url.includes('/torrents/info')) return Response.json([]);
         if (url.endsWith('/categories')) return Response.json({ movies: {}, tv: {} });
         if (url.endsWith('/add')) {
           self.submitted = Object.fromEntries(options.body.entries());
@@ -70,7 +74,7 @@ const assert = require('node:assert/strict');
     await field('authMode').selectOption('none');
     await click('[data-action=test]');
     await p.getByText('Connected.', { exact: true }).waitFor();
-    await click('[data-page=folders]');
+    await click('[data-main=folders]');
     await fits();
     await field('savePath').fill('/movies');
     await field('movePath').fill('/done');
@@ -80,12 +84,12 @@ const assert = require('node:assert/strict');
     assert.equal(await p.evaluate(() => document.activeElement.dataset.field), 'value');
     await field('value').fill('movies');
     await el('.rule-row [data-field=savePath]').fill('/rule');
-    await click('[data-page=connection]');
+    await click('[data-main=connection]');
     await click('#add-client');
     await field('name').fill('Backup');
     await field('serverUrls').fill('http://127.0.0.1:2');
     await field('authMode').selectOption('none');
-    await click('[data-page=folders]');
+    await click('[data-main=folders]');
     assert.equal(await el('#path-options option').count(), 0);
     await click('[data-page=behavior]');
     await fits();
@@ -93,9 +97,9 @@ const assert = require('node:assert/strict');
     await p.getByText('Settings saved', { exact: true }).waitFor();
     await p.reload();
     await el('#client-picker option').nth(1).waitFor({ state: 'attached' });
-    await click('[data-page=folders]');
+    await click('[data-main=folders]');
     assert.equal(await field('savePath').inputValue(), '/movies');
-    await click('[data-page=queue]');
+    await click('[data-main=queue]');
     await fits();
     await checkToolbar(true);
     await p.goto(url + 'popup.html');
@@ -106,6 +110,9 @@ const assert = require('node:assert/strict');
     await el('#key').fill('test-key');
     await el('#default-folder').fill('Archives');
     await el('#folders').fill('Media/Shows');
+    await el('#routes').fill('mp4, mkv = Videos');
+    await click('#test-aria');
+    await p.getByText('Connected successfully.').waitFor();
     await click('#aria [type=submit]');
     await p.getByText('aria2-web saved.').waitFor();
     await fits();
@@ -115,10 +122,10 @@ const assert = require('node:assert/strict');
     await worker.evaluate(async () => {
       self.directRequests = [];
       await directClick({ menuItemId: 'direct', linkUrl: 'https://example.org/a.zip' });
-      await directClick({ menuItemId: 'folder:Media/Shows', linkUrl: 'http://example.org/b.zip' });
+      await directClick({ menuItemId: JSON.stringify([(await chrome.storage.local.get('aria2')).aria2.id, 'Media/Shows']), linkUrl: 'http://example.org/b.zip' });
     });
     await p.goto(url + 'popup.html');
-    await click('#direct > summary');
+    if (!await el('#file-url').isVisible()) await click('#direct > summary');
     assert.equal(await el('#folder').inputValue(), 'Archives');
     await el('#file-url').fill('https://example.org/test.zip');
     await el('#folder').fill('Manual');
@@ -130,6 +137,51 @@ const assert = require('node:assert/strict');
       ['Bearer test-key', { action: 'add', url: 'https://example.org/test.zip', folder: 'Manual' }]
     ]);
     await fits();
+    await worker.evaluate(async () => {
+      self.jobs = [{ gid: '1234abcd', status: 'active', totalLength: '100', completedLength: '50',
+        downloadSpeed: '1024', files: [{ path: '/data/movie.mp4', uris: [{ uri: 'https://example.org/movie.mp4' }] }] }];
+      await directClick({ menuItemId: 'direct', linkUrl: 'https://example.org/movie.mp4' });
+      await directClick({ menuItemId: 'direct', linkUrl: 'https://example.org/other.MKV?test=1' });
+    });
+    assert.deepEqual(await worker.evaluate(() => self.notices.slice(-2)), ['Download not confirmed', 'Download added']);
+    assert.equal(await worker.evaluate(() => self.directRequests.length), 4);
+    assert.equal(await worker.evaluate(() => self.directRequests.at(-1)[1].folder), 'Videos');
+    await p.reload();
+    await p.getByText(/50% · 1 KB/).waitFor();
+    await click('#jobs button:first-of-type');
+    await p.waitForFunction(async () => !document.querySelector('#jobs button').disabled);
+    assert.deepEqual(await worker.evaluate(() => self.directRequests.at(-1)[1]), { action: 'pause', id: '1234abcd' });
+    await p.goto(url + 'options.html#aria');
+    await el('#forget').waitFor();
+    await click('#new-aria');
+    await el('#address').fill('https://downloads.example.org');
+    await el('#aria-name').fill('Second');
+    await el('#key').fill('second-key');
+    await click('#aria [type=submit]');
+    await p.getByText('aria2-web saved.').waitFor();
+    await worker.evaluate(async () => {
+      const config = (await chrome.storage.local.get('aria2')).aria2;
+      await directClick({ menuItemId: 'server:' + config.others[0].id, linkUrl: 'https://example.org/second' });
+    });
+    assert.equal(await worker.evaluate(() => self.directRequests.at(-1)[0]), 'Bearer second-key');
+    await click('[data-main=folders]');
+    await click('[data-page=backup]');
+    await fits();
+    const password = 'example-passphrase';
+    await el('#passphrase').fill(password);
+    const downloading = p.waitForEvent('download');
+    await click('#export');
+    const file = await (await downloading).path();
+    assert(!require('node:fs').readFileSync(file, 'utf8').includes('second-key'));
+    await worker.evaluate(() => chrome.storage.local.remove('aria2'));
+    await el('#passphrase').fill('wrong-password');
+    await el('#backup-file').setInputFiles(file);
+    await p.getByText(/Restore failed/).waitFor();
+    assert.equal(await worker.evaluate(async () => (await chrome.storage.local.get('aria2')).aria2), undefined);
+    await el('#passphrase').fill(password);
+    p.once('dialog', dialog => dialog.accept());
+    await Promise.all([p.waitForEvent('load'), el('#backup-file').setInputFiles(file)]);
+    assert.equal(await worker.evaluate(async () => (await chrome.storage.local.get('aria2')).aria2.others[0].key), 'second-key');
     console.log('settings, validation, server switching, save/reload, popup passed');
     await context.route('https://watchsomuch.to/**', (route) =>
       route.fulfill({

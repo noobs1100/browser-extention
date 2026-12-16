@@ -856,3 +856,7 @@ nav button[aria-pressed="true"] { background: var(--primary); color: white; }
 nav { flex-wrap: wrap; }
 #aria output { display: block; margin-top: 12px; }
 #aria input, #aria textarea { font-size: 16px; }
+#backup input { max-width: 100%; }
+#backup button, #aria button { margin-block: 4px; }
+#subnav { background: transparent; border: none; }
+#subnav button[aria-pressed="true"] { background: var(--card); color: var(--fg); box-shadow: inset 0 -3px var(--primary); }

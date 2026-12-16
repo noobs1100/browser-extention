@@ -1,6 +1,6 @@
 {
   "name": "watchsomuch-magnet-qbittorrent",
-  "version": "1.6.0",
+  "version": "1.7.0",
   "private": true,
   "description": "Browser extension that sends WatchSoMuch magnet links to qBittorrent with folder selection and a finished-download mover.",
   "scripts": {

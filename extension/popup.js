@@ -93,16 +93,17 @@
         : (settings.clients || []);
       const configuredClients = clients.filter(function (client) { return client.configured; });
 
-      pill.textContent = configured ? 'Configured' : 'Setup needed';
-      pill.classList.toggle('is-ready', configured);
-      pill.classList.toggle('is-warn', !configured);
+      const ready = configured || !!(await chrome.storage.local.get('aria2')).aria2;
+      pill.textContent = ready ? 'Configured' : 'Setup needed';
+      pill.classList.toggle('is-ready', ready);
+      pill.classList.toggle('is-warn', !ready);
 
       renderClients(clients);
 
-      document.getElementById('setup-hint').hidden = configured;
+      document.getElementById('setup-hint').hidden = ready;
       document.getElementById('server-heading').hidden = !configured;
       document.getElementById('client-list').hidden = !configured;
-      document.getElementById('open-options').textContent = configured ? 'Settings' : 'Set up qBittorrent';
+      document.getElementById('open-options').textContent = ready ? 'Settings' : 'Set up servers';
       document.querySelector('.queue').hidden = !configured && !pending.length;
       const note = document.getElementById('ask-note');
       note.hidden = !configured;

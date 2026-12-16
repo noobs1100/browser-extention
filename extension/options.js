@@ -18,7 +18,16 @@
   function showPage(next, id) {
     page = next;
     $('#aria').hidden = page !== 'aria';
-    $('.savebar').hidden = $('#setup-state').hidden = page === 'aria';
+    const group = ['connection', 'aria'].includes(page) ? 'connection' : page === 'queue' ? 'queue' : 'folders';
+    $$('[data-main]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.main === group)));
+    $('#subnav').hidden = group === 'queue';
+    $$('[data-page]').forEach(button => {
+      button.hidden = ['connection', 'aria'].includes(button.dataset.page) !== (group === 'connection');
+    });
+    $('#backup').hidden = page !== 'backup';
+    $('#active').hidden = page !== 'queue';
+    if (page === 'queue') document.dispatchEvent(new Event('show-jobs'));
+    $('.savebar').hidden = $('#setup-state').hidden = ['aria', 'backup', 'queue'].includes(page);
     const cards = clientCards();
     const selected = cards.find(card => card.dataset.clientId === (id || selectedId)) || cards[0];
     selectedId = selected ? selected.dataset.clientId : '';
@@ -787,6 +796,7 @@
       input.addEventListener('change', markDirty);
     });
 
+    $$('[data-main]').forEach(button => button.onclick = () => showPage(button.dataset.main));
     $$('[data-page]').forEach(function (button) {
       button.addEventListener('click', () => showPage(button.dataset.page));
     });

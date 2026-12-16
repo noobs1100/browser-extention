@@ -8,7 +8,7 @@
  */
 'use strict';
 
-importScripts('lib/config.js', 'lib/magnet.js', 'lib/aria.js');
+importScripts('lib/config.js', 'lib/magnet.js', 'lib/aria.js', 'lib/jobs.js');
 
 const Config = self.Magnet2QBConfig;
 const Magnet = self.Magnet2QBMagnet;
@@ -498,12 +498,28 @@ async function testConnection(client) {
   };
 }
 
+const addingTorrents = new Set();
 async function addTorrent(client, payload) {
+  const key = client.id + ':' + Magnet.parseMagnet(payload.magnet)?.infoHash;
+  if (addingTorrents.has(key)) throw new QbError('Already being added.', 'duplicate');
+  addingTorrents.add(key);
+  try {
+    return await submitTorrent(client, payload);
+  } finally {
+    addingTorrents.delete(key);
+  }
+}
+
+async function submitTorrent(client, payload) {
   const magnet = Magnet.parseMagnet(payload.magnet);
   if (!magnet || !magnet.infoHash) {
     throw new QbError('That link is not a valid magnet link (missing infohash).', 'magnet');
   }
 
+  const existing = await request(client, '/api/v2/torrents/info?hashes=' + encodeURIComponent(magnet.infoHash));
+  if (JSON.parse(await existing.text()).some(item => item.hash?.toLowerCase() === magnet.infoHash.toLowerCase())) {
+    throw new QbError('Already in this qBittorrent queue.', 'duplicate');
+  }
   const savePath = String(payload.savePath || '').trim();
   const category = String(payload.category || '').trim();
   const paused = !!payload.paused;
@@ -816,10 +832,20 @@ async function handleMessage(message, sender) {
       return { settings: settings };
     }
 
+    case 'downloads':
+      requireExtensionPage(sender);
+      return downloads(message);
+
+    case 'aria:test':
+      requireExtensionPage(sender);
+      await self.Aria.call(message.config, 'list');
+      return {};
+
     case 'aria:add': {
       requireExtensionPage(sender);
       const { aria2 } = await chrome.storage.local.get('aria2');
-      await self.Aria.add(aria2, message.link, message.folder);
+      const server = self.Aria.servers(aria2).find(item => item.id === message.server);
+      await self.Aria.add(server, message.link, message.folder);
       return { ok: true };
     }
 
@@ -998,30 +1024,50 @@ function refreshDirectMenus() {
       targetUrlPatterns: ['http://*/*', 'https://*/*']
     });
     create('direct', aria2 ? 'Download with aria2-web' : 'Set up aria2-web…');
-    const alternatives = (aria2?.folders || []).filter(path => path !== aria2.folder);
-    if (alternatives.length) {
+    const servers = self.Aria.servers(aria2);
+    if (servers.length > 1) {
+      create('choose-server', 'Send to server…');
+      for (const server of servers) create('server:' + server.id, server.name, 'choose-server');
+    }
+    if (servers.some(server => server.folders?.length)) {
       create('direct-folders', 'Download to…');
-      for (const path of alternatives) create('folder:' + path, path, 'direct-folders');
+      for (const server of servers) {
+        for (const path of server.folders || []) {
+          create(JSON.stringify([server.id, path]), servers.length > 1 ? server.name + ' · ' + path : path, 'direct-folders');
+        }
+      }
     }
   });
 }
 
-async function directClick({ menuItemId, linkUrl }) {
-  if (menuItemId !== 'direct' && !String(menuItemId).startsWith('folder:')) return;
-  const { aria2 } = await chrome.storage.local.get('aria2');
-  if (!aria2) return chrome.tabs.create({ url: chrome.runtime.getURL('options.html#aria') });
-  const folder = menuItemId === 'direct' ? aria2.folder : menuItemId.slice(7);
-  if (menuItemId !== 'direct' && !aria2.folders?.includes(folder)) return;
+async function feedback(title, message) {
   try {
-    await self.Aria.add(aria2, linkUrl, folder);
-  } catch (error) {
-    const id = 'direct-' + crypto.randomUUID();
-    await chrome.storage.session.set({ [id]: { linkUrl, folder, error: error.message } });
-    await chrome.tabs.create({ url: chrome.runtime.getURL('popup.html#' + id) });
+    await chrome.notifications.create({ type: 'basic', iconUrl: 'icons/icon128.png', title, message });
+  } catch {
+    await chrome.storage.local.set({ lastDirect: { title, message, time: Date.now() } });
   }
 }
 
-if (chrome.contextMenus && chrome.storage.session) {
+async function directClick({ menuItemId, linkUrl }) {
+  const { aria2 } = await chrome.storage.local.get('aria2');
+  if (!aria2) return chrome.tabs.create({ url: chrome.runtime.getURL('options.html#aria') });
+  const servers = self.Aria.servers(aria2);
+  let server = servers[0], folder;
+  if (menuItemId.startsWith('server:')) server = servers.find(item => item.id === menuItemId.slice(7));
+  else if (menuItemId.startsWith('[')) {
+    const [id, path] = JSON.parse(menuItemId);
+    server = servers.find(item => item.id === id && item.folders?.includes(path));
+    folder = path;
+  } else if (menuItemId !== 'direct') return;
+  try {
+    const target = await self.Aria.add(server, linkUrl, folder);
+    await feedback('Download added', server.name + ' · ' + (target || 'Server default'));
+  } catch (error) {
+    await feedback('Download not confirmed', error.message);
+  }
+}
+
+if (chrome.contextMenus) {
   chrome.runtime.onInstalled.addListener(refreshDirectMenus);
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area === 'local' && changes.aria2) refreshDirectMenus();

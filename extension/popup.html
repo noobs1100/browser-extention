@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Magnet to qBittorrent</title>
   <link rel="stylesheet" href="popup.css">
+  <link rel="stylesheet" href="jobs.css">
 </head>
 <body>
   <header class="head">
@@ -21,9 +22,10 @@
   </header>
 
   <main>
+    <section><h2>Downloads</h2><div id="jobs">Checking queues…</div></section>
     <section class="server">
       <section class="hint-box" id="setup-hint" hidden>
-        Enter your qBittorrent WebUI address and sign-in details. You can choose folders later.
+        Add a qBittorrent or aria2-web server to get started.
       </section>
       <div class="section-head" id="server-heading">
         <h2>qBittorrent</h2>
@@ -47,6 +49,7 @@
     <details id="direct">
       <summary>Direct download · aria2-web</summary>
       <form id="download">
+        <label>Server<select id="aria-server"></select></label>
         <label>File link<input required type="url" id="file-url" placeholder="https://example.org/file.zip"></label>
         <label>Subfolder<input id="folder" list="destinations" placeholder="Server default"></label>
         <datalist id="destinations"></datalist>
@@ -59,11 +62,13 @@
 
   <footer class="foot">
     <button type="button" class="link" id="open-site">Open WatchSoMuch</button>
-    <span id="version">v1.6.0</span>
+    <span id="version">v1.7.0</span>
   </footer>
 
   <script src="lib/config.js"></script>
+  <script src="lib/aria.js"></script>
   <script src="direct.js"></script>
   <script src="popup.js"></script>
+  <script src="jobs.js"></script>
 </body>
 </html>
